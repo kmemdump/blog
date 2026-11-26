@@ -5,7 +5,7 @@ dependencies:
 
 nob: nob.c nob.h
 	mkdir -p build && \
-	cc -Wall -Wextra -o build/nob nob.c
+	cc -std=c99 -Wall -Wextra -o build/nob nob.c
 
 build: nob
 	./build/nob
