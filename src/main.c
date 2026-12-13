@@ -18,6 +18,7 @@
 #include "xml.h"
 
 #define ENTRIES_DIR "notes/essays"
+#define ENTRY_ASSETS_SUBDIR "assets"
 #define ASSETS_DIR "assets"
 #define TAGS_FILE "tags"
 #define ROBOTS_FILE "robots.txt"
@@ -272,6 +273,37 @@ static char* path_join2(const char* a, const char* b) {
         sprintf(r, "%s/%s", a, b);
     return r;
 }
+
+static bool copy_dir_recursive(const char* src, const char* dst) {
+    if (!mkdir_p(dst)) return false;
+    DIR* dir = opendir(src);
+    if (!dir) return false;
+    bool ok = true;
+    struct dirent* de;
+    while (ok && (de = readdir(dir)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char* src_path = path_join2(src, de->d_name);
+        char* dst_path = path_join2(dst, de->d_name);
+        struct stat st;
+        if (stat(src_path, &st) != 0) {
+            ok = false;
+        } else if (S_ISDIR(st.st_mode)) {
+            ok = copy_dir_recursive(src_path, dst_path);
+        } else if (S_ISREG(st.st_mode)) {
+            ok = copy_file(src_path, dst_path);
+        }
+        if (!ok) fprintf(stderr, "Failed to copy %s to %s\n", src_path, dst_path);
+        free(src_path);
+        free(dst_path);
+    }
+    closedir(dir);
+    return ok;
+}
+
+// Markdown links images relative to the entry directory (e.g.
+// ![alt](./assets/foo.jpeg)), so the notes assets folder is copied next to the
+// generated index.html.
+static bool references_entry_assets(const char* markdown) { return strstr(markdown, "assets/") != NULL; }
 
 static char* run_command_capture(const char* cmd) {
     FILE* p = popen(cmd, "r");
@@ -887,6 +919,15 @@ int main(void) {
         if (!mkdir_p(dirpath)) {
             fprintf(stderr, "Failed to create dir %s\n", dirpath);
             return 1;
+        }
+        if (references_entry_assets(e->content)) {
+            char* assets_src = path_join2(ENTRIES_DIR, ENTRY_ASSETS_SUBDIR);
+            char* assets_dst = path_join2(dirpath, ENTRY_ASSETS_SUBDIR);
+            bool copied = copy_dir_recursive(assets_src, assets_dst);
+            if (!copied) fprintf(stderr, "Failed to copy %s to %s\n", assets_src, assets_dst);
+            free(assets_src);
+            free(assets_dst);
+            if (!copied) return 1;
         }
         if (!render_entry(&entry_tmpl, e)) return 1;
     }

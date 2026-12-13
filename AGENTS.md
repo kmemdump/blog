@@ -21,6 +21,10 @@
   `assets/entry.js` was removed. Page styling is in `assets/style.css` (80ch
   content width, responsive); zero-md renders in a shadow DOM with its own
   GitHub theme, so page CSS does not reach the article body.
+- Entry images: markdown references like `![alt](./assets/foo.jpeg)` resolve
+  relative to the entry directory. When a source essay mentions `assets/`, the
+  generator recursively copies `notes/essays/assets/` to
+  `/archive/{YYYY}/{MM}/{DD}/{slug}/assets/` so the links stay valid.
 - HTML is produced with the vendored `src/tinytemplate.{c,h}`
   (https://github.com/cozis/tinytemplate), compiled into `build/blog-builder` by
   `nob.c`. Page markup lives in `templates/index.html` and
