@@ -1,3 +1,9 @@
+## Worktrees
+
+- Create every new worktree under `~/Repos/.worktrees/`, e.g.
+  `git worktree add ~/Repos/.worktrees/blog-<name> -b <branch> main`.
+  Do not create worktrees as siblings of the main checkout.
+
 ## Progress (blog-v2)
 
 - 2026-11-12: Initialized submodule `notes` from `git@github.com:kmemdump/notes`
