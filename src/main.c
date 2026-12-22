@@ -455,6 +455,29 @@ static char* make_title_from_stem(const char* stem) {
     return t;
 }
 
+// Uses the first level-1 ATX heading ("# Title") in the markdown as the entry
+// title, falling back to a title derived from the filename when the file has
+// no such heading.
+static char* make_title_from_markdown(const char* md, const char* stem) {
+    const char* line = md;
+    while (*line) {
+        const char* eol = strchr(line, '\n');
+        size_t len = eol ? (size_t)(eol - line) : strlen(line);
+        if (len > 2 && line[0] == '#' && line[1] == ' ') {
+            const char* start = line + 2;
+            size_t tlen = len - 2;
+            while (tlen > 0 && isspace((unsigned char)start[tlen - 1])) tlen--;
+            char* t = xmalloc(tlen + 1);
+            memcpy(t, start, tlen);
+            t[tlen] = 0;
+            return t;
+        }
+        if (!eol) break;
+        line = eol + 1;
+    }
+    return make_title_from_stem(stem);
+}
+
 static void add_words_from_text(StrList* words, const char* text) {
     char buf[MAX_WORD_LEN];
     size_t bi = 0;
@@ -857,7 +880,6 @@ int main(void) {
         memcpy(e->stem, e->filename, fl - 3);
         e->stem[fl - 3] = 0;
         e->slug = make_slug_from_stem(e->stem);
-        e->title = make_title_from_stem(e->stem);
 
         char rel_in_repo[PATH_MAX];
         snprintf(rel_in_repo, sizeof(rel_in_repo), "essays/%s", e->filename);
@@ -872,6 +894,7 @@ int main(void) {
             fprintf(stderr, "Failed to read %s/%s\n", ENTRIES_DIR, e->filename);
             return 1;
         }
+        e->title = make_title_from_markdown(e->content, e->stem);
 
         StrList asset_tags;
         strlist_init(&asset_tags);

@@ -47,3 +47,7 @@
   `assets/` without `tags`). `build/` is gitignored; generated files are not
   committed. The previously committed root `index.html` and `archive/` were
   deleted from the worktree.
+- Entry titles come from the first level-1 markdown heading (`# Title`) in each
+  essay, falling back to a title derived from the filename when there is no
+  heading. `templates/entry.html` does not add its own `<h1>`; the markdown
+  heading is the only title on the page.
