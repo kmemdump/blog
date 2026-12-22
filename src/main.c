@@ -18,6 +18,7 @@
 #include "xml.h"
 
 #define ENTRIES_DIR "notes/essays"
+#define OBSERVATIONS_DIR "notes/observations"
 #define ENTRY_ASSETS_SUBDIR "assets"
 #define ASSETS_DIR "assets"
 #define TAGS_FILE "tags"
@@ -25,6 +26,7 @@
 #define TAGS_PATH ASSETS_DIR "/" TAGS_FILE
 #define OUT_DIR "build/dist"
 #define OUT_ARCHIVE_DIR "archive"
+#define OUT_OBSERVATIONS_DIR "observations"
 #define TEMPLATES_DIR "templates"
 #define MAX_WORDS 65536
 #define MAX_WORD_LEN 128
@@ -44,9 +46,20 @@ typedef struct {
     char* html;  // rendered markdown
     char** tags;
     size_t tags_count;
-    char* out_rel;  // archive/YYYY/MM/DD/slug/index.html
-    char* url;      // /archive/YYYY/MM/DD/slug/
+    char* out_dir;  // build/dist/archive/YYYY/MM/DD/slug
+    char* out_rel;  // out_dir/index.html
+    char* url;      // /archive/YYYY/MM/DD/slug/ or /observations/slug/
 } Entry;
+
+typedef struct {
+    const char* source_dir;
+    const char* repo_dir;
+    const char* route_dir;
+    const char* index_title;
+    const char* index_heading;
+    const char* index_url;
+    bool date_in_entry_url;
+} SectionConfig;
 
 typedef struct {
     char** items;
@@ -631,6 +644,7 @@ typedef struct {
     char* created;
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
+    char* back_url;
     char** tags;
     size_t tags_count;
     size_t tags_next;
@@ -653,6 +667,8 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
         set_cstring(value, v->published);
     else if (key_is(key, len, "content"))
         set_cstring(value, v->content);
+    else if (key_is(key, len, "back_url"))
+        set_cstring(value, v->back_url);
     else if (key_is(key, len, "tags")) {
         v->tags_next = 0;
         tinytemplate_set_array(value, v, entry_view_next_tag);
@@ -661,12 +677,13 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
     return true;
 }
 
-static bool render_entry(const Template* t, const Entry* e) {
+static bool render_entry(const Template* t, const Entry* e, const char* back_url) {
     EntryView v = {
         .title = xstrdup(e->title),
         .created = html_escape(e->created_iso),
         .published = html_escape(e->last_changed_iso),
         .content = e->html,
+        .back_url = html_escape(back_url),
         .tags = xmalloc((e->tags_count ? e->tags_count : 1) * sizeof(char*)),
         .tags_count = e->tags_count,
     };
@@ -679,6 +696,7 @@ static bool render_entry(const Template* t, const Entry* e) {
     free(v.title);
     free(v.created);
     free(v.published);
+    free(v.back_url);
     return ok;
 }
 
@@ -689,6 +707,8 @@ typedef struct {
 } IndexItem;
 
 typedef struct {
+    char* page_title;
+    char* heading;
     IndexItem* items;
     size_t count;
     size_t next;
@@ -716,13 +736,20 @@ static bool index_view_next_entry(void* data, tinytemplate_value_t* value) {
 
 static bool index_view_get(void* userp, const char* key, size_t len, tinytemplate_value_t* value) {
     IndexView* v = ((RenderCtx*)userp)->view;
-    if (!key_is(key, len, "entries")) return false;
-    v->next = 0;
-    tinytemplate_set_array(value, v, index_view_next_entry);
+    if (key_is(key, len, "page_title"))
+        set_cstring(value, v->page_title);
+    else if (key_is(key, len, "heading"))
+        set_cstring(value, v->heading);
+    else if (key_is(key, len, "entries")) {
+        v->next = 0;
+        tinytemplate_set_array(value, v, index_view_next_entry);
+    } else
+        return false;
     return true;
 }
 
-static bool render_index(const Template* t, const char* out_path, Entry* entries, size_t n) {
+static bool render_index(const Template* t, const char* out_path, Entry* entries, size_t n, const char* page_title,
+                         const char* heading) {
     // sort entries by date desc, then title
     size_t* idx = xmalloc((n ? n : 1) * sizeof(size_t));
     for (size_t i = 0; i < n; i++) idx[i] = i;
@@ -740,7 +767,13 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
         idx[j] = key;
     }
 
-    IndexView v = {.items = xmalloc((n ? n : 1) * sizeof(IndexItem)), .count = n, .next = 0};
+    IndexView v = {
+        .page_title = html_escape(page_title),
+        .heading = html_escape(heading),
+        .items = xmalloc((n ? n : 1) * sizeof(IndexItem)),
+        .count = n,
+        .next = 0,
+    };
     for (size_t i = 0; i < n; i++) {
         Entry* e = &entries[idx[i]];
         v.items[i].url = html_escape(e->url);
@@ -756,6 +789,8 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
         free(v.items[i].date);
     }
     free(v.items);
+    free(v.page_title);
+    free(v.heading);
     free(idx);
     return ok;
 }
@@ -765,36 +800,41 @@ static int cmp_entries_name(const void* a, const void* b) {
     return strcmp(ea->filename, eb->filename);
 }
 
-static bool write_sitemap(const char* out_path, const char* site_url, Entry* entries, size_t n) {
-    XMLNode* urlset = xml_node_new(NULL, "urlset", NULL);
-    if (!urlset) return false;
-    xml_node_add_attr(urlset, "xmlns", "http://www.sitemaps.org/schemas/sitemap/0.9");
+static void sitemap_add_url(XMLNode* urlset, const char* loc_str, const char* lastmod_str) {
+    XMLNode* url = xml_node_new(urlset, "url", NULL);
+    XMLNode* loc = xml_node_new(url, "loc", loc_str);
+    (void)loc;
+    if (lastmod_str) {
+        XMLNode* lastmod = xml_node_new(url, "lastmod", lastmod_str);
+        (void)lastmod;
+    }
+}
 
-    // index
-    XMLNode* index_url = xml_node_new(urlset, "url", NULL);
+static void sitemap_add_section(XMLNode* urlset, const char* site_url, const char* index_url, Entry* entries, size_t n) {
     char index_loc_str[PATH_MAX];
-    snprintf(index_loc_str, sizeof(index_loc_str), "%s/", site_url);
-    XMLNode* index_loc = xml_node_new(index_url, "loc", index_loc_str);
-    (void)index_loc;
+    snprintf(index_loc_str, sizeof(index_loc_str), "%s%s", site_url, index_url);
     const char* latest = NULL;
     for (size_t i = 0; i < n; i++) {
         if (!latest || strcmp(entries[i].last_changed_iso, latest) > 0) latest = entries[i].last_changed_iso;
     }
-    if (latest) {
-        XMLNode* index_lastmod = xml_node_new(index_url, "lastmod", latest);
-        (void)index_lastmod;
-    }
+    sitemap_add_url(urlset, index_loc_str, latest);
 
     for (size_t i = 0; i < n; i++) {
         Entry* e = &entries[i];
         char loc[PATH_MAX];
         snprintf(loc, sizeof(loc), "%s%s", site_url, e->url);
-        XMLNode* url = xml_node_new(urlset, "url", NULL);
-        XMLNode* loc_node = xml_node_new(url, "loc", loc);
-        (void)loc_node;
-        XMLNode* lastmod = xml_node_new(url, "lastmod", e->last_changed_iso);
-        (void)lastmod;
+        sitemap_add_url(urlset, loc, e->last_changed_iso);
     }
+}
+
+static bool write_sitemap(const char* out_path, const char* site_url, Entry* entries, size_t n,
+                          Entry* observations, size_t observations_n) {
+    XMLNode* urlset = xml_node_new(NULL, "urlset", NULL);
+    if (!urlset) return false;
+    xml_node_add_attr(urlset, "xmlns", "http://www.sitemaps.org/schemas/sitemap/0.9");
+
+    sitemap_add_section(urlset, site_url, "/", entries, n);
+    sitemap_add_section(urlset, site_url, "/" OUT_OBSERVATIONS_DIR "/", observations, observations_n);
 
     XMLString* str = xml_string_new();
     if (!str) {
@@ -810,17 +850,12 @@ static bool write_sitemap(const char* out_path, const char* site_url, Entry* ent
     return ok;
 }
 
-int main(void) {
-    Template entry_tmpl, index_tmpl;
-    if (!template_load(&entry_tmpl, TEMPLATES_DIR "/entry.html")) return 1;
-    if (!template_load(&index_tmpl, TEMPLATES_DIR "/index.html")) return 1;
-
-    // collect markdown entries
-    DIR* dir = opendir(ENTRIES_DIR);
+static bool load_entries(const SectionConfig* cfg, Entry** out_entries, size_t* out_n) {
+    DIR* dir = opendir(cfg->source_dir);
     if (!dir) {
-        fprintf(stderr, "Failed to open %s: %s\n", ENTRIES_DIR, strerror(errno));
-        fprintf(stderr, "Ensure submodule is initialized and contains notes/essays.\n");
-        return 1;
+        fprintf(stderr, "Failed to open %s: %s\n", cfg->source_dir, strerror(errno));
+        fprintf(stderr, "Ensure submodule is initialized and contains %s.\n", cfg->source_dir);
+        return false;
     }
     Entry* entries = NULL;
     size_t n = 0, cap = 0;
@@ -848,17 +883,17 @@ int main(void) {
         e->slug = make_slug_from_stem(e->stem);
 
         char rel_in_repo[PATH_MAX];
-        snprintf(rel_in_repo, sizeof(rel_in_repo), "essays/%s", e->filename);
+        snprintf(rel_in_repo, sizeof(rel_in_repo), "%s/%s", cfg->repo_dir, e->filename);
         e->last_changed_iso = get_last_edit_iso(rel_in_repo);
         e->created_iso = get_created_iso(rel_in_repo);
         derive_date_parts(e);
 
-        char* fullpath = path_join2(ENTRIES_DIR, e->filename);
+        char* fullpath = path_join2(cfg->source_dir, e->filename);
         e->content = read_file(fullpath);
         free(fullpath);
         if (!e->content) {
-            fprintf(stderr, "Failed to read %s/%s\n", ENTRIES_DIR, e->filename);
-            return 1;
+            fprintf(stderr, "Failed to read %s/%s\n", cfg->source_dir, e->filename);
+            return false;
         }
         e->html = render_markdown_html(e->content);
         e->title = extract_title_from_html(e->html);
@@ -884,14 +919,77 @@ int main(void) {
         for (size_t ti = 0; ti < md_words.count; ti++) free(md_words.items[ti]);
         free(md_words.items);
 
-        char out_rel[PATH_MAX];
-        snprintf(out_rel, sizeof(out_rel), "%s/%s/%s/%s/%s/%s/index.html", OUT_DIR, OUT_ARCHIVE_DIR, e->year, e->month,
-                 e->day, e->slug);
-        e->out_rel = xstrdup(out_rel);
+        char out_dir[PATH_MAX];
         char url[PATH_MAX];
-        snprintf(url, sizeof(url), "/%s/%s/%s/%s/%s/", OUT_ARCHIVE_DIR, e->year, e->month, e->day, e->slug);
+        if (cfg->date_in_entry_url) {
+            snprintf(out_dir, sizeof(out_dir), "%s/%s/%s/%s/%s/%s", OUT_DIR, cfg->route_dir, e->year, e->month, e->day,
+                     e->slug);
+            snprintf(url, sizeof(url), "/%s/%s/%s/%s/%s/", cfg->route_dir, e->year, e->month, e->day, e->slug);
+        } else {
+            snprintf(out_dir, sizeof(out_dir), "%s/%s/%s", OUT_DIR, cfg->route_dir, e->slug);
+            snprintf(url, sizeof(url), "/%s/%s/", cfg->route_dir, e->slug);
+        }
+        e->out_dir = xstrdup(out_dir);
+        e->out_rel = path_join2(e->out_dir, "index.html");
         e->url = xstrdup(url);
     }
+
+    *out_entries = entries;
+    *out_n = n;
+    return true;
+}
+
+static bool render_section_entries(const Template* entry_tmpl, const SectionConfig* cfg, Entry* entries, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Entry* e = &entries[i];
+        if (!mkdir_p(e->out_dir)) {
+            fprintf(stderr, "Failed to create dir %s\n", e->out_dir);
+            return false;
+        }
+        if (references_entry_assets(e->content)) {
+            char* assets_src = path_join2(cfg->source_dir, ENTRY_ASSETS_SUBDIR);
+            char* assets_dst = path_join2(e->out_dir, ENTRY_ASSETS_SUBDIR);
+            bool copied = copy_dir_recursive(assets_src, assets_dst);
+            if (!copied) fprintf(stderr, "Failed to copy %s to %s\n", assets_src, assets_dst);
+            free(assets_src);
+            free(assets_dst);
+            if (!copied) return false;
+        }
+        if (!render_entry(entry_tmpl, e, cfg->index_url)) return false;
+    }
+    return true;
+}
+
+int main(void) {
+    Template entry_tmpl, index_tmpl;
+    if (!template_load(&entry_tmpl, TEMPLATES_DIR "/entry.html")) return 1;
+    if (!template_load(&index_tmpl, TEMPLATES_DIR "/index.html")) return 1;
+
+    const SectionConfig essay_section = {
+        .source_dir = ENTRIES_DIR,
+        .repo_dir = "essays",
+        .route_dir = OUT_ARCHIVE_DIR,
+        .index_title = "Blog",
+        .index_heading = "Index",
+        .index_url = "/",
+        .date_in_entry_url = true,
+    };
+    const SectionConfig observation_section = {
+        .source_dir = OBSERVATIONS_DIR,
+        .repo_dir = "observations",
+        .route_dir = OUT_OBSERVATIONS_DIR,
+        .index_title = "Observations",
+        .index_heading = "Observations",
+        .index_url = "/" OUT_OBSERVATIONS_DIR "/",
+        .date_in_entry_url = false,
+    };
+
+    Entry* entries = NULL;
+    size_t n = 0;
+    if (!load_entries(&essay_section, &entries, &n)) return 1;
+    Entry* observations = NULL;
+    size_t observations_n = 0;
+    if (!load_entries(&observation_section, &observations, &observations_n)) return 1;
 
     char* site_url = get_site_url();
     if (!copy_assets(site_url)) {
@@ -900,41 +998,40 @@ int main(void) {
         return 1;
     }
 
-    // write entry pages
-    for (size_t i = 0; i < n; i++) {
-        Entry* e = &entries[i];
-        char dirpath[PATH_MAX];
-        snprintf(dirpath, sizeof(dirpath), "%s/%s/%s/%s/%s/%s", OUT_DIR, OUT_ARCHIVE_DIR, e->year, e->month, e->day,
-                 e->slug);
-        if (!mkdir_p(dirpath)) {
-            fprintf(stderr, "Failed to create dir %s\n", dirpath);
-            return 1;
-        }
-        if (references_entry_assets(e->content)) {
-            char* assets_src = path_join2(ENTRIES_DIR, ENTRY_ASSETS_SUBDIR);
-            char* assets_dst = path_join2(dirpath, ENTRY_ASSETS_SUBDIR);
-            bool copied = copy_dir_recursive(assets_src, assets_dst);
-            if (!copied) fprintf(stderr, "Failed to copy %s to %s\n", assets_src, assets_dst);
-            free(assets_src);
-            free(assets_dst);
-            if (!copied) return 1;
-        }
-        if (!render_entry(&entry_tmpl, e)) return 1;
+    if (!render_section_entries(&entry_tmpl, &essay_section, entries, n)) {
+        free(site_url);
+        return 1;
     }
-
-    // index
-    if (!render_index(&index_tmpl, OUT_DIR "/index.html", entries, n)) {
+    if (!render_section_entries(&entry_tmpl, &observation_section, observations, observations_n)) {
         free(site_url);
         return 1;
     }
 
-    if (!write_sitemap(OUT_DIR "/sitemap.xml", site_url, entries, n)) {
+    // index pages
+    if (!render_index(&index_tmpl, OUT_DIR "/index.html", entries, n, essay_section.index_title,
+                      essay_section.index_heading)) {
+        free(site_url);
+        return 1;
+    }
+    if (!mkdir_p(OUT_DIR "/" OUT_OBSERVATIONS_DIR)) {
+        fprintf(stderr, "Failed to create dir %s/%s\n", OUT_DIR, OUT_OBSERVATIONS_DIR);
+        free(site_url);
+        return 1;
+    }
+    if (!render_index(&index_tmpl, OUT_DIR "/" OUT_OBSERVATIONS_DIR "/index.html", observations, observations_n,
+                      observation_section.index_title, observation_section.index_heading)) {
+        free(site_url);
+        return 1;
+    }
+
+    if (!write_sitemap(OUT_DIR "/sitemap.xml", site_url, entries, n, observations, observations_n)) {
         fprintf(stderr, "Failed to write %s/sitemap.xml\n", OUT_DIR);
         free(site_url);
         return 1;
     }
 
-    printf("Generated %zu entries, index.html and sitemap.xml in %s\n", n, OUT_DIR);
+    printf("Generated %zu entries and %zu observations, index pages and sitemap.xml in %s\n", n, observations_n,
+           OUT_DIR);
     free(site_url);
     return 0;
 }
