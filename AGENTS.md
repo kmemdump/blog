@@ -61,3 +61,5 @@
   and entry templates as essays. Observation entries live at
   `/observations/<slug>/` (no date in the route), and their back link points to
   the observations index. Both sections are included in `sitemap.xml`.
+- Both templates include a minimal sticky `.site-nav` at the top with links to
+  `index` (`/`) and `observations` (`/observations/`).
