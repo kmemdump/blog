@@ -41,6 +41,7 @@ typedef struct {
     char month[3];
     char day[3];
     char* content;
+    char* html;  // rendered markdown
     char** tags;
     size_t tags_count;
     char* out_rel;  // archive/YYYY/MM/DD/slug/index.html
@@ -429,32 +430,6 @@ static char* make_slug_from_stem(const char* stem) {
     return s;
 }
 
-static char* make_title_from_stem(const char* stem) {
-    size_t n = strlen(stem);
-    char* t = xmalloc(n + 1);
-    int cap = 1;
-    size_t j = 0;
-    for (size_t i = 0; i < n; i++) {
-        char c = stem[i];
-        if (c == '-' || c == '_') {
-            if (j > 0 && t[j - 1] != ' ') t[j++] = ' ';
-            cap = 1;
-        } else {
-            if (cap && isalpha((unsigned char)c)) {
-                t[j++] = (char)toupper((unsigned char)c);
-                cap = 0;
-            } else {
-                t[j++] = c;
-                if (!isspace((unsigned char)c)) cap = 0;
-            }
-        }
-    }
-    t[j] = 0;
-    // trim
-    while (j > 0 && t[j - 1] == ' ') t[--j] = 0;
-    return t;
-}
-
 static void add_words_from_text(StrList* words, const char* text) {
     char buf[MAX_WORD_LEN];
     size_t bi = 0;
@@ -573,6 +548,21 @@ static char* render_markdown_html(const char* md) {
     return b.data;
 }
 
+// Extracts the inner HTML of the first <h1> in rendered markdown; empty when
+// the markdown has no top-level heading.
+static char* extract_title_from_html(const char* html) {
+    const char* start = strstr(html, "<h1>");
+    if (!start) return xstrdup("");
+    start += strlen("<h1>");
+    const char* end = strstr(start, "</h1>");
+    if (!end) return xstrdup("");
+    size_t len = (size_t)(end - start);
+    char* title = xmalloc(len + 1);
+    memcpy(title, start, len);
+    title[len] = 0;
+    return title;
+}
+
 typedef struct {
     char* src;
     tinytemplate_instr_t* program;
@@ -637,7 +627,7 @@ static void set_cstring(tinytemplate_value_t* value, const char* s) { tinytempla
 // tinytemplate writes strings as-is, so string values must be HTML-escaped
 // before they are handed to a template, except pre-rendered HTML content.
 typedef struct {
-    char* title;
+    char* title;  // pre-rendered HTML fragment (not escaped)
     char* created;
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
@@ -673,10 +663,10 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
 
 static bool render_entry(const Template* t, const Entry* e) {
     EntryView v = {
-        .title = html_escape(e->title),
+        .title = xstrdup(e->title),
         .created = html_escape(e->created_iso),
         .published = html_escape(e->last_changed_iso),
-        .content = render_markdown_html(e->content),
+        .content = e->html,
         .tags = xmalloc((e->tags_count ? e->tags_count : 1) * sizeof(char*)),
         .tags_count = e->tags_count,
     };
@@ -689,7 +679,6 @@ static bool render_entry(const Template* t, const Entry* e) {
     free(v.title);
     free(v.created);
     free(v.published);
-    free(v.content);
     return ok;
 }
 
@@ -755,7 +744,7 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
     for (size_t i = 0; i < n; i++) {
         Entry* e = &entries[idx[i]];
         v.items[i].url = html_escape(e->url);
-        v.items[i].title = html_escape(e->title);
+        v.items[i].title = xstrdup(e->title);  // rendered from markdown HTML
         v.items[i].date = html_escape(e->created_iso);
     }
 
@@ -857,7 +846,6 @@ int main(void) {
         memcpy(e->stem, e->filename, fl - 3);
         e->stem[fl - 3] = 0;
         e->slug = make_slug_from_stem(e->stem);
-        e->title = make_title_from_stem(e->stem);
 
         char rel_in_repo[PATH_MAX];
         snprintf(rel_in_repo, sizeof(rel_in_repo), "essays/%s", e->filename);
@@ -872,6 +860,8 @@ int main(void) {
             fprintf(stderr, "Failed to read %s/%s\n", ENTRIES_DIR, e->filename);
             return 1;
         }
+        e->html = render_markdown_html(e->content);
+        e->title = extract_title_from_html(e->html);
 
         StrList asset_tags;
         strlist_init(&asset_tags);

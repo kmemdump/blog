@@ -3,6 +3,10 @@
 - Create every new worktree under `~/Repos/.worktrees/`, e.g.
   `git worktree add ~/Repos/.worktrees/blog-<name> -b <branch> main`.
   Do not create worktrees as siblings of the main checkout.
+- Copy the gitignored `.env` file from the main checkout into every new
+  worktree (`cp ~/Repos/blog/.env ~/Repos/.worktrees/blog-<name>/.env`) so
+  `make site`/`make serve` can pick up `BLOG_DOMAIN`; it is not tracked, so a
+  fresh worktree will not have it.
 
 ## Progress (blog-v2)
 
@@ -47,3 +51,9 @@
   `assets/` without `tags`). `build/` is gitignored; generated files are not
   committed. The previously committed root `index.html` and `archive/` were
   deleted from the worktree.
+- Each essay markdown file is rendered once with md4c during loading; titles
+  are extracted from the first `<h1>` in that rendered HTML (empty when there is
+  no top-level heading, no filename fallback). That title is used for index
+  links and the entry page `<title>` element, but entry pages do not render any
+  separate title in the body: `entry.html` just outputs the rendered markdown,
+  whose `# Heading` is the only visible title.
