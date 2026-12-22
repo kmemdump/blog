@@ -627,6 +627,7 @@ static void set_cstring(tinytemplate_value_t* value, const char* s) { tinytempla
 // tinytemplate writes strings as-is, so string values must be HTML-escaped
 // before they are handed to a template, except pre-rendered HTML content.
 typedef struct {
+    char* title;  // pre-rendered HTML fragment (not escaped)
     char* created;
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
@@ -644,7 +645,9 @@ static bool entry_view_next_tag(void* data, tinytemplate_value_t* value) {
 
 static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplate_value_t* value) {
     EntryView* v = ((RenderCtx*)userp)->view;
-    if (key_is(key, len, "created"))
+    if (key_is(key, len, "title"))
+        set_cstring(value, v->title);
+    else if (key_is(key, len, "created"))
         set_cstring(value, v->created);
     else if (key_is(key, len, "published"))
         set_cstring(value, v->published);
@@ -660,6 +663,7 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
 
 static bool render_entry(const Template* t, const Entry* e) {
     EntryView v = {
+        .title = xstrdup(e->title),
         .created = html_escape(e->created_iso),
         .published = html_escape(e->last_changed_iso),
         .content = e->html,
@@ -672,6 +676,7 @@ static bool render_entry(const Template* t, const Entry* e) {
 
     for (size_t i = 0; i < v.tags_count; i++) free(v.tags[i]);
     free(v.tags);
+    free(v.title);
     free(v.created);
     free(v.published);
     return ok;
