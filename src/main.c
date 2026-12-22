@@ -41,6 +41,7 @@ typedef struct {
     char month[3];
     char day[3];
     char* content;
+    char* html;  // rendered markdown
     char** tags;
     size_t tags_count;
     char* out_rel;  // archive/YYYY/MM/DD/slug/index.html
@@ -429,28 +430,6 @@ static char* make_slug_from_stem(const char* stem) {
     return s;
 }
 
-// Uses the first level-1 ATX heading ("# Title") in the markdown as the entry
-// title.
-static char* make_title_from_markdown(const char* md) {
-    const char* line = md;
-    while (*line) {
-        const char* eol = strchr(line, '\n');
-        size_t len = eol ? (size_t)(eol - line) : strlen(line);
-        if (len > 2 && line[0] == '#' && line[1] == ' ') {
-            const char* start = line + 2;
-            size_t tlen = len - 2;
-            while (tlen > 0 && isspace((unsigned char)start[tlen - 1])) tlen--;
-            char* t = xmalloc(tlen + 1);
-            memcpy(t, start, tlen);
-            t[tlen] = 0;
-            return t;
-        }
-        if (!eol) break;
-        line = eol + 1;
-    }
-    return xstrdup("");
-}
-
 static void add_words_from_text(StrList* words, const char* text) {
     char buf[MAX_WORD_LEN];
     size_t bi = 0;
@@ -569,6 +548,21 @@ static char* render_markdown_html(const char* md) {
     return b.data;
 }
 
+// Extracts the inner HTML of the first <h1> in rendered markdown; empty when
+// the markdown has no top-level heading.
+static char* extract_title_from_html(const char* html) {
+    const char* start = strstr(html, "<h1>");
+    if (!start) return xstrdup("");
+    start += strlen("<h1>");
+    const char* end = strstr(start, "</h1>");
+    if (!end) return xstrdup("");
+    size_t len = (size_t)(end - start);
+    char* title = xmalloc(len + 1);
+    memcpy(title, start, len);
+    title[len] = 0;
+    return title;
+}
+
 typedef struct {
     char* src;
     tinytemplate_instr_t* program;
@@ -668,7 +662,7 @@ static bool render_entry(const Template* t, const Entry* e) {
     EntryView v = {
         .created = html_escape(e->created_iso),
         .published = html_escape(e->last_changed_iso),
-        .content = render_markdown_html(e->content),
+        .content = e->html,
         .tags = xmalloc((e->tags_count ? e->tags_count : 1) * sizeof(char*)),
         .tags_count = e->tags_count,
     };
@@ -680,7 +674,6 @@ static bool render_entry(const Template* t, const Entry* e) {
     free(v.tags);
     free(v.created);
     free(v.published);
-    free(v.content);
     return ok;
 }
 
@@ -746,7 +739,7 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
     for (size_t i = 0; i < n; i++) {
         Entry* e = &entries[idx[i]];
         v.items[i].url = html_escape(e->url);
-        v.items[i].title = html_escape(e->title);
+        v.items[i].title = xstrdup(e->title);  // rendered from markdown HTML
         v.items[i].date = html_escape(e->created_iso);
     }
 
@@ -862,7 +855,8 @@ int main(void) {
             fprintf(stderr, "Failed to read %s/%s\n", ENTRIES_DIR, e->filename);
             return 1;
         }
-        e->title = make_title_from_markdown(e->content);
+        e->html = render_markdown_html(e->content);
+        e->title = extract_title_from_html(e->html);
 
         StrList asset_tags;
         strlist_init(&asset_tags);
