@@ -640,7 +640,8 @@ static void set_cstring(tinytemplate_value_t* value, const char* s) { tinytempla
 // tinytemplate writes strings as-is, so string values must be HTML-escaped
 // before they are handed to a template, except pre-rendered HTML content.
 typedef struct {
-    char* title;  // pre-rendered HTML fragment (not escaped)
+    char* navbar;  // pre-rendered HTML (not escaped)
+    char* title;   // pre-rendered HTML fragment (not escaped)
     char* created;
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
@@ -659,7 +660,9 @@ static bool entry_view_next_tag(void* data, tinytemplate_value_t* value) {
 
 static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplate_value_t* value) {
     EntryView* v = ((RenderCtx*)userp)->view;
-    if (key_is(key, len, "title"))
+    if (key_is(key, len, "navbar"))
+        set_cstring(value, v->navbar);
+    else if (key_is(key, len, "title"))
         set_cstring(value, v->title);
     else if (key_is(key, len, "created"))
         set_cstring(value, v->created);
@@ -677,8 +680,9 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
     return true;
 }
 
-static bool render_entry(const Template* t, const Entry* e, const char* back_url) {
+static bool render_entry(const Template* t, const Entry* e, const char* back_url, const char* navbar) {
     EntryView v = {
+        .navbar = xstrdup(navbar),
         .title = xstrdup(e->title),
         .created = html_escape(e->created_iso),
         .published = html_escape(e->last_changed_iso),
@@ -693,6 +697,7 @@ static bool render_entry(const Template* t, const Entry* e, const char* back_url
 
     for (size_t i = 0; i < v.tags_count; i++) free(v.tags[i]);
     free(v.tags);
+    free(v.navbar);
     free(v.title);
     free(v.created);
     free(v.published);
@@ -707,6 +712,7 @@ typedef struct {
 } IndexItem;
 
 typedef struct {
+    char* navbar;
     char* page_title;
     char* heading;
     IndexItem* items;
@@ -736,7 +742,9 @@ static bool index_view_next_entry(void* data, tinytemplate_value_t* value) {
 
 static bool index_view_get(void* userp, const char* key, size_t len, tinytemplate_value_t* value) {
     IndexView* v = ((RenderCtx*)userp)->view;
-    if (key_is(key, len, "page_title"))
+    if (key_is(key, len, "navbar"))
+        set_cstring(value, v->navbar);
+    else if (key_is(key, len, "page_title"))
         set_cstring(value, v->page_title);
     else if (key_is(key, len, "heading"))
         set_cstring(value, v->heading);
@@ -748,8 +756,8 @@ static bool index_view_get(void* userp, const char* key, size_t len, tinytemplat
     return true;
 }
 
-static bool render_index(const Template* t, const char* out_path, Entry* entries, size_t n, const char* page_title,
-                         const char* heading) {
+static bool render_index(const Template* t, const char* out_path, Entry* entries, size_t n, const char* navbar,
+                         const char* page_title, const char* heading) {
     // sort entries by date desc, then title
     size_t* idx = xmalloc((n ? n : 1) * sizeof(size_t));
     for (size_t i = 0; i < n; i++) idx[i] = i;
@@ -768,6 +776,7 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
     }
 
     IndexView v = {
+        .navbar = xstrdup(navbar),
         .page_title = html_escape(page_title),
         .heading = html_escape(heading),
         .items = xmalloc((n ? n : 1) * sizeof(IndexItem)),
@@ -789,6 +798,7 @@ static bool render_index(const Template* t, const char* out_path, Entry* entries
         free(v.items[i].date);
     }
     free(v.items);
+    free(v.navbar);
     free(v.page_title);
     free(v.heading);
     free(idx);
@@ -939,7 +949,8 @@ static bool load_entries(const SectionConfig* cfg, Entry** out_entries, size_t* 
     return true;
 }
 
-static bool render_section_entries(const Template* entry_tmpl, const SectionConfig* cfg, Entry* entries, size_t n) {
+static bool render_section_entries(const Template* entry_tmpl, const SectionConfig* cfg, Entry* entries, size_t n,
+                                   const char* navbar) {
     for (size_t i = 0; i < n; i++) {
         Entry* e = &entries[i];
         if (!mkdir_p(e->out_dir)) {
@@ -955,7 +966,7 @@ static bool render_section_entries(const Template* entry_tmpl, const SectionConf
             free(assets_dst);
             if (!copied) return false;
         }
-        if (!render_entry(entry_tmpl, e, cfg->index_url)) return false;
+        if (!render_entry(entry_tmpl, e, cfg->index_url, navbar)) return false;
     }
     return true;
 }
@@ -964,6 +975,11 @@ int main(void) {
     Template entry_tmpl, index_tmpl;
     if (!template_load(&entry_tmpl, TEMPLATES_DIR "/entry.html")) return 1;
     if (!template_load(&index_tmpl, TEMPLATES_DIR "/index.html")) return 1;
+    char* navbar = read_file(TEMPLATES_DIR "/navbar.html");
+    if (!navbar) {
+        fprintf(stderr, "Failed to read template %s\n", TEMPLATES_DIR "/navbar.html");
+        return 1;
+    }
 
     const SectionConfig essay_section = {
         .source_dir = ENTRIES_DIR,
@@ -998,17 +1014,17 @@ int main(void) {
         return 1;
     }
 
-    if (!render_section_entries(&entry_tmpl, &essay_section, entries, n)) {
+    if (!render_section_entries(&entry_tmpl, &essay_section, entries, n, navbar)) {
         free(site_url);
         return 1;
     }
-    if (!render_section_entries(&entry_tmpl, &observation_section, observations, observations_n)) {
+    if (!render_section_entries(&entry_tmpl, &observation_section, observations, observations_n, navbar)) {
         free(site_url);
         return 1;
     }
 
     // index pages
-    if (!render_index(&index_tmpl, OUT_DIR "/index.html", entries, n, essay_section.index_title,
+    if (!render_index(&index_tmpl, OUT_DIR "/index.html", entries, n, navbar, essay_section.index_title,
                       essay_section.index_heading)) {
         free(site_url);
         return 1;
@@ -1019,7 +1035,7 @@ int main(void) {
         return 1;
     }
     if (!render_index(&index_tmpl, OUT_DIR "/" OUT_OBSERVATIONS_DIR "/index.html", observations, observations_n,
-                      observation_section.index_title, observation_section.index_heading)) {
+                      navbar, observation_section.index_title, observation_section.index_heading)) {
         free(site_url);
         return 1;
     }
@@ -1032,6 +1048,7 @@ int main(void) {
 
     printf("Generated %zu entries and %zu observations, index pages and sitemap.xml in %s\n", n, observations_n,
            OUT_DIR);
+    free(navbar);
     free(site_url);
     return 0;
 }
