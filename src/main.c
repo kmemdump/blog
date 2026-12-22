@@ -429,36 +429,9 @@ static char* make_slug_from_stem(const char* stem) {
     return s;
 }
 
-static char* make_title_from_stem(const char* stem) {
-    size_t n = strlen(stem);
-    char* t = xmalloc(n + 1);
-    int cap = 1;
-    size_t j = 0;
-    for (size_t i = 0; i < n; i++) {
-        char c = stem[i];
-        if (c == '-' || c == '_') {
-            if (j > 0 && t[j - 1] != ' ') t[j++] = ' ';
-            cap = 1;
-        } else {
-            if (cap && isalpha((unsigned char)c)) {
-                t[j++] = (char)toupper((unsigned char)c);
-                cap = 0;
-            } else {
-                t[j++] = c;
-                if (!isspace((unsigned char)c)) cap = 0;
-            }
-        }
-    }
-    t[j] = 0;
-    // trim
-    while (j > 0 && t[j - 1] == ' ') t[--j] = 0;
-    return t;
-}
-
 // Uses the first level-1 ATX heading ("# Title") in the markdown as the entry
-// title, falling back to a title derived from the filename when the file has
-// no such heading.
-static char* make_title_from_markdown(const char* md, const char* stem) {
+// title.
+static char* make_title_from_markdown(const char* md) {
     const char* line = md;
     while (*line) {
         const char* eol = strchr(line, '\n');
@@ -475,7 +448,7 @@ static char* make_title_from_markdown(const char* md, const char* stem) {
         if (!eol) break;
         line = eol + 1;
     }
-    return make_title_from_stem(stem);
+    return xstrdup("");
 }
 
 static void add_words_from_text(StrList* words, const char* text) {
@@ -889,7 +862,7 @@ int main(void) {
             fprintf(stderr, "Failed to read %s/%s\n", ENTRIES_DIR, e->filename);
             return 1;
         }
-        e->title = make_title_from_markdown(e->content, e->stem);
+        e->title = make_title_from_markdown(e->content);
 
         StrList asset_tags;
         strlist_init(&asset_tags);

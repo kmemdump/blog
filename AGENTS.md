@@ -52,7 +52,6 @@
   committed. The previously committed root `index.html` and `archive/` were
   deleted from the worktree.
 - Index titles come from the first level-1 markdown heading (`# Title`) in each
-  essay, falling back to a title derived from the filename when there is no
-  heading. Entry pages do not pass or render a title specially: `entry.html`
-  just renders the markdown (whose `# Heading` is the only page title) and uses
-  a static `<title>Blog</title>`.
+  essay; there is no filename-derived fallback. Entry pages do not pass or
+  render a title specially: `entry.html` just renders the markdown (whose
+  `# Heading` is the only page title) and uses a static `<title>Blog</title>`.
