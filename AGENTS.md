@@ -3,6 +3,10 @@
 - Create every new worktree under `~/Repos/.worktrees/`, e.g.
   `git worktree add ~/Repos/.worktrees/blog-<name> -b <branch> main`.
   Do not create worktrees as siblings of the main checkout.
+- Copy the gitignored `.env` file from the main checkout into every new
+  worktree (`cp ~/Repos/blog/.env ~/Repos/.worktrees/blog-<name>/.env`) so
+  `make site`/`make serve` can pick up `BLOG_DOMAIN`; it is not tracked, so a
+  fresh worktree will not have it.
 
 ## Progress (blog-v2)
 
