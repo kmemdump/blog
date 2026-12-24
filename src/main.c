@@ -26,28 +26,28 @@
 #define TEMPLATES_DIR "templates"
 
 typedef struct {
-    char* rel;            // source path relative to notes/public
-    char* node;           // frontmatter node, or filename stem
-    char* parent_node;    // frontmatter parent
-    char* title;          // inner HTML of the first <h1>
-    char* content;        // raw markdown file
-    char* body;           // content with YAML frontmatter stripped
-    char* html;           // rendered markdown
+    char* rel;               // source path relative to notes/public
+    char* self;              // frontmatter self (node name), or filename stem
+    char* parent_self;       // frontmatter parent (self name of the parent node)
+    char* title;             // inner HTML of the first <h1>
+    char* content;           // raw markdown file
+    char* body;              // content with YAML frontmatter stripped
+    char* html;              // rendered markdown
     char* last_changed_iso;  // published: last git edit
     char* created_iso;       // created: first git commit of the file
     char* out_dir;
     char* out_file;
     char* url;
-    int parent;           // index into pages, -1 for root
-    size_t* children;     // indices into pages
+    int parent_node_index;  // index into pages, -1 for root
+    size_t* children;       // indices into pages
     size_t children_count;
     size_t children_cap;
-    char** tags;          // literal frontmatter tag strings
-    size_t tags_count;
-    size_t tags_cap;
-    size_t* tagged;       // other pages whose tags match this node name
-    size_t tagged_count;
-    size_t tagged_cap;
+    char** neighbors;  // normalized frontmatter neighbor node names
+    size_t neighbors_count;
+    size_t neighbors_cap;
+    size_t* neighbor_node_indices;  // other nodes whose neighbors include this self
+    size_t neighbor_node_indices_count;
+    size_t neighbor_node_indices_cap;
 } Page;
 
 typedef struct {
@@ -366,8 +366,7 @@ static char* get_created_iso(const char* filepath_in_repo) {
     // Commits that added the file, following renames, newest first; the last
     // line is the commit that first created it.
     char cmd[PATH_MAX * 2];
-    snprintf(cmd, sizeof(cmd),
-             "git -C notes log --follow --find-renames=20%% --diff-filter=A --format=%%aI -- \"%s\"",
+    snprintf(cmd, sizeof(cmd), "git -C notes log --follow --find-renames=20%% --diff-filter=A --format=%%aI -- \"%s\"",
              filepath_in_repo);
     char* out = run_command_capture(cmd);
     if (!out || out[0] == '\0') {
@@ -485,8 +484,7 @@ static bool line_is_delim(const char* line, size_t len, char c) {
 static char* copy_trimmed(const char* start, const char* end) {
     while (start < end && (*start == ' ' || *start == '\t')) start++;
     while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
-    if (end - start >= 2 &&
-        ((start[0] == '"' && end[-1] == '"') || (start[0] == '\'' && end[-1] == '\''))) {
+    if (end - start >= 2 && ((start[0] == '"' && end[-1] == '"') || (start[0] == '\'' && end[-1] == '\''))) {
         start++;
         end--;
     }
@@ -497,29 +495,51 @@ static char* copy_trimmed(const char* start, const char* end) {
     return out;
 }
 
-static void page_add_tag(Page* p, char* tag) {
-    if (p->tags_count == p->tags_cap) {
-        p->tags_cap = p->tags_cap ? p->tags_cap * 2 : 8;
-        p->tags = xrealloc(p->tags, p->tags_cap * sizeof(char*));
+static void page_add_neighbor(Page* p, char* neighbor) {
+    if (p->neighbors_count == p->neighbors_cap) {
+        p->neighbors_cap = p->neighbors_cap ? p->neighbors_cap * 2 : 8;
+        p->neighbors = xrealloc(p->neighbors, p->neighbors_cap * sizeof(char*));
     }
-    p->tags[p->tags_count++] = tag;
+    p->neighbors[p->neighbors_count++] = neighbor;
 }
 
-// Parses a comma-separated tags list such as [foo, bar, baz].
-static void parse_tags(Page* p, const char* start, const char* end) {
+// Normalize a frontmatter value to the same node-name form as self/parent:
+// lowercase alphanumeric runs separated by single dashes.
+static char* normalize_node_name(const char* start, const char* end) {
+    char* out = xmalloc((size_t)(end - start) + 1);
+    size_t j = 0;
+    bool pending_dash = false;
+    for (const char* s = start; s < end; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (isalnum(c)) {
+            if (pending_dash && j > 0) out[j++] = '-';
+            out[j++] = (char)tolower(c);
+            pending_dash = false;
+        } else if (j > 0) {
+            pending_dash = true;
+        }
+    }
+    out[j] = '\0';
+    return out;
+}
+
+// Parses a comma-separated neighbors list such as [foo, bar, baz].
+static void parse_neighbors(Page* p, const char* start, const char* end) {
     while (start < end) {
         while (start < end && (*start == ' ' || *start == '\t' || *start == '[' || *start == ',')) start++;
-        const char* tag_start = start;
+        const char* neighbor_start = start;
         while (start < end && *start != ',' && *start != ']') start++;
-        const char* tag_end = start;
-        while (tag_end > tag_start && (tag_end[-1] == ' ' || tag_end[-1] == '\t' || tag_end[-1] == '\r'))
-            tag_end--;
-        if (tag_end > tag_start) page_add_tag(p, copy_trimmed(tag_start, tag_end));
+        const char* neighbor_end = start;
+        while (neighbor_end > neighbor_start &&
+               (neighbor_end[-1] == ' ' || neighbor_end[-1] == '\t' || neighbor_end[-1] == '\r'))
+            neighbor_end--;
+        if (neighbor_end > neighbor_start)
+            page_add_neighbor(p, normalize_node_name(neighbor_start, neighbor_end));
         if (start < end) start++;
     }
 }
 
-// Parses minimal YAML frontmatter for node/parent/tags and points body after
+// Parses minimal YAML frontmatter for self/parent/neighbors and points body after
 // the closing delimiter so frontmatter is not rendered as Markdown.
 static void parse_frontmatter(Page* p) {
     p->body = p->content;
@@ -548,14 +568,14 @@ static void parse_frontmatter(Page* p) {
         const char* end = strchr(line, '\n');
         if (!end || end > close_line) end = close_line;
         size_t len = (size_t)(end - line);
-        if (len >= 5 && memcmp(line, "node:", 5) == 0) {
-            free(p->node);
-            p->node = copy_trimmed(line + 5, end);
+        if (len >= 5 && memcmp(line, "self:", 5) == 0) {
+            free(p->self);
+            p->self = copy_trimmed(line + 5, end);
         } else if (len >= 7 && memcmp(line, "parent:", 7) == 0) {
-            free(p->parent_node);
-            p->parent_node = copy_trimmed(line + 7, end);
-        } else if (len >= 5 && memcmp(line, "tags:", 5) == 0) {
-            parse_tags(p, line + 5, end);
+            free(p->parent_self);
+            p->parent_self = copy_trimmed(line + 7, end);
+        } else if (len >= 10 && memcmp(line, "neighbors:", 10) == 0) {
+            parse_neighbors(p, line + 10, end);
         }
         line = (end < close_line && *end == '\n') ? end + 1 : close_line;
     }
@@ -573,7 +593,7 @@ static char* stem_from_rel(const char* rel) {
     return out;
 }
 
-static char* derive_parent_node(const char* rel) {
+static char* derive_parent_self(const char* rel) {
     const char* slash = strrchr(rel, '/');
     if (!slash) return xstrdup("root");
     const char* dir_end = slash;
@@ -623,12 +643,12 @@ static void page_add_child(Page* p, size_t child_index) {
     p->children[p->children_count++] = child_index;
 }
 
-static void page_add_tagged(Page* p, size_t tagged_index) {
-    if (p->tagged_count == p->tagged_cap) {
-        p->tagged_cap = p->tagged_cap ? p->tagged_cap * 2 : 8;
-        p->tagged = xrealloc(p->tagged, p->tagged_cap * sizeof(size_t));
+static void page_add_neighbor_node_indices(Page* p, size_t neighbor_node_index) {
+    if (p->neighbor_node_indices_count == p->neighbor_node_indices_cap) {
+        p->neighbor_node_indices_cap = p->neighbor_node_indices_cap ? p->neighbor_node_indices_cap * 2 : 8;
+        p->neighbor_node_indices = xrealloc(p->neighbor_node_indices, p->neighbor_node_indices_cap * sizeof(size_t));
     }
-    p->tagged[p->tagged_count++] = tagged_index;
+    p->neighbor_node_indices[p->neighbor_node_indices_count++] = neighbor_node_index;
 }
 
 static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
@@ -666,7 +686,7 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
     for (size_t i = 0; i < rels.count; i++) {
         Page* p = &pages[i];
         p->rel = xstrdup(rels.items[i]);
-        p->parent = -1;
+        p->parent_node_index = -1;
 
         char* fullpath = path_join2(PUBLIC_DIR, p->rel);
         p->content = read_file(fullpath);
@@ -678,13 +698,13 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
         free(fullpath);
 
         parse_frontmatter(p);
-        if (!p->node || !*p->node) {
-            free(p->node);
-            p->node = stem_from_rel(p->rel);
+        if (!p->self || !*p->self) {
+            free(p->self);
+            p->self = stem_from_rel(p->rel);
         }
-        if (strcmp(p->rel, ROOT_SOURCE) != 0 && (!p->parent_node || !*p->parent_node)) {
-            free(p->parent_node);
-            p->parent_node = derive_parent_node(p->rel);
+        if (strcmp(p->rel, ROOT_SOURCE) != 0 && (!p->parent_self || !*p->parent_self)) {
+            free(p->parent_self);
+            p->parent_self = derive_parent_self(p->rel);
         }
 
         char rel_in_repo[PATH_MAX];
@@ -726,8 +746,8 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
 
     for (size_t i = 0; i < rels.count; i++) {
         for (size_t j = i + 1; j < rels.count; j++) {
-            if (strcmp(pages[i].node, pages[j].node) == 0) {
-                fprintf(stderr, "Duplicate node name '%s' in %s/%s and %s/%s\n", pages[i].node, PUBLIC_DIR,
+            if (strcmp(pages[i].self, pages[j].self) == 0) {
+                fprintf(stderr, "Duplicate node self '%s' in %s/%s and %s/%s\n", pages[i].self, PUBLIC_DIR,
                         pages[i].rel, PUBLIC_DIR, pages[j].rel);
                 return false;
             }
@@ -736,42 +756,42 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
 
     for (size_t i = 0; i < rels.count; i++) {
         if (i == root) continue;
-        Page* p = &pages[i];
-        size_t parent = (size_t)-1;
+        Page* node = &pages[i];
+        size_t parent_node_index = (size_t)-1;
         for (size_t j = 0; j < rels.count; j++) {
-            if (j != i && strcmp(pages[j].node, p->parent_node) == 0) {
-                parent = j;
+            if (j != i && strcmp(pages[j].self, node->parent_self) == 0) {
+                parent_node_index = j;
                 break;
             }
         }
-        if (parent == (size_t)-1) {
-            fprintf(stderr, "Page %s/%s references missing parent '%s'\n", PUBLIC_DIR, p->rel, p->parent_node);
+        if (parent_node_index == (size_t)-1) {
+            fprintf(stderr, "Node %s/%s references missing parent '%s'\n", PUBLIC_DIR, node->rel, node->parent_self);
             return false;
         }
-        p->parent = (int)parent;
-        page_add_child(&pages[parent], i);
+        node->parent_node_index = (int)parent_node_index;
+        page_add_child(&pages[parent_node_index], i);
     }
 
     for (size_t i = 0; i < rels.count; i++) {
         sort_page_refs(pages, pages[i].children, pages[i].children_count);
     }
 
-    // A page lists other pages whose tags match this page's node name.
+    // A node lists adjacent nodes whose neighbors include this node's self.
     for (size_t i = 0; i < rels.count; i++) {
-        Page* target = &pages[i];
+        Page* node = &pages[i];
         for (size_t j = 0; j < rels.count; j++) {
             if (j == i) continue;
-            const Page* other = &pages[j];
-            bool matches = false;
-            for (size_t k = 0; k < other->tags_count; k++) {
-                if (strcmp(other->tags[k], target->node) == 0) {
-                    matches = true;
+            const Page* neighbor_node = &pages[j];
+            bool is_neighbor = false;
+            for (size_t k = 0; k < neighbor_node->neighbors_count; k++) {
+                if (strcmp(neighbor_node->neighbors[k], node->self) == 0) {
+                    is_neighbor = true;
                     break;
                 }
             }
-            if (matches) page_add_tagged(target, j);
+            if (is_neighbor) page_add_neighbor_node_indices(node, j);
         }
-        sort_page_refs(pages, target->tagged, target->tagged_count);
+        sort_page_refs(pages, node->neighbor_node_indices, node->neighbor_node_indices_count);
     }
 
     for (size_t i = 0; i < rels.count; i++) free(rels.items[i]);
@@ -856,16 +876,16 @@ typedef struct {
 } PageItemList;
 
 typedef struct {
-    char* navbar;      // pre-rendered HTML (not escaped)
-    char* title;       // extracted from rendered markdown HTML
+    char* navbar;  // pre-rendered HTML (not escaped)
+    char* title;   // extracted from rendered markdown HTML
     char* created;
     char* published;
-    char* content;     // pre-rendered HTML (not escaped)
+    char* content;  // pre-rendered HTML (not escaped)
     char* back_url;
     char* back_parent_title;
     int has_parent;
     PageItemList children;
-    PageItemList tagged;
+    PageItemList neighbor_node_indices;
 } PageView;
 
 static bool page_item_get(void* data, const char* key, size_t len, tinytemplate_value_t* value) {
@@ -888,10 +908,10 @@ static bool page_view_next_child(void* data, tinytemplate_value_t* value) {
     return true;
 }
 
-static bool page_view_next_tagged(void* data, tinytemplate_value_t* value) {
+static bool page_view_next_neighbor_node_indices(void* data, tinytemplate_value_t* value) {
     PageView* v = data;
-    if (v->tagged.next >= v->tagged.count) return false;
-    tinytemplate_set_dict(value, &v->tagged.items[v->tagged.next++], page_item_get);
+    if (v->neighbor_node_indices.next >= v->neighbor_node_indices.count) return false;
+    tinytemplate_set_dict(value, &v->neighbor_node_indices.items[v->neighbor_node_indices.next++], page_item_get);
     return true;
 }
 
@@ -918,11 +938,11 @@ static bool page_view_get(void* userp, const char* key, size_t len, tinytemplate
     else if (key_is(key, len, "children")) {
         v->children.next = 0;
         tinytemplate_set_array(value, v, page_view_next_child);
-    } else if (key_is(key, len, "tagged_count"))
-        tinytemplate_set_int(value, (int)v->tagged.count);
-    else if (key_is(key, len, "tagged")) {
-        v->tagged.next = 0;
-        tinytemplate_set_array(value, v, page_view_next_tagged);
+    } else if (key_is(key, len, "neighbor_node_indices_count"))
+        tinytemplate_set_int(value, (int)v->neighbor_node_indices.count);
+    else if (key_is(key, len, "neighbor_node_indices")) {
+        v->neighbor_node_indices.next = 0;
+        tinytemplate_set_array(value, v, page_view_next_neighbor_node_indices);
     } else
         return false;
     return true;
@@ -974,21 +994,22 @@ static bool render_page(const Template* t, const Page* pages, const Page* p, con
         .created = html_escape(p->created_iso),
         .published = html_escape(p->last_changed_iso),
         .content = p->html,
-        .back_url = html_escape(p->parent >= 0 ? pages[p->parent].url : ""),
-        .back_parent_title = xstrdup(p->parent >= 0 ? pages[p->parent].title : ""),
-        .has_parent = p->parent >= 0 ? 1 : 0,
+        .back_url = html_escape(p->parent_node_index >= 0 ? pages[p->parent_node_index].url : ""),
+        .back_parent_title = xstrdup(p->parent_node_index >= 0 ? pages[p->parent_node_index].title : ""),
+        .has_parent = p->parent_node_index >= 0 ? 1 : 0,
         .children = {.items = build_page_items(pages, p->children, p->children_count),
                      .count = p->children_count,
                      .next = 0},
-        .tagged = {.items = build_page_items(pages, p->tagged, p->tagged_count),
-                   .count = p->tagged_count,
-                   .next = 0},
+        .neighbor_node_indices = {.items =
+                                      build_page_items(pages, p->neighbor_node_indices, p->neighbor_node_indices_count),
+                                  .count = p->neighbor_node_indices_count,
+                                  .next = 0},
     };
 
     bool ok = template_render(t, p->out_file, page_view_get, &v);
 
     free_page_items(v.children.items, v.children.count);
-    free_page_items(v.tagged.items, v.tagged.count);
+    free_page_items(v.neighbor_node_indices.items, v.neighbor_node_indices.count);
     free(v.navbar);
     free(v.title);
     free(v.created);

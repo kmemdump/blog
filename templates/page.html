@@ -20,10 +20,10 @@
     {% if children_count %}<ul class="entry-list">{% for entry in children %}
       <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
     </ul>{% end %}
-    {% if tagged_count %}
-    <section class="tagged-pages">
-      <h2>Tagged pages</h2>
-      <ul class="entry-list">{% for entry in tagged %}
+    {% if neighbor_node_indices_count %}
+    <section class="neighbor-node-pages">
+      <h2>Adjacent nodes</h2>
+      <ul class="entry-list">{% for entry in neighbor_node_indices %}
         <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
       </ul>
     </section>{% end %}
