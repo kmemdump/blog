@@ -11,7 +11,7 @@
 ## Progress (blog-v2)
 
 - 2026-12-24: Blog content now comes from the `public/` directory of the `notes`
-  submodule (submodule commit `09ec27e`, including `public/concepts/`). The submodule uses sparse checkout
+  submodule (submodule commit `6f29596`, including `public/concepts/`). The submodule uses sparse checkout
   limited to `/public/` via `git -C notes sparse-checkout set --no-cone
   '/public/'`; the `Makefile` `dependencies` target updates the submodule and
   applies that sparse checkout.
@@ -25,7 +25,7 @@
   filename stem; `parent` defaults to the directory basename (or `root` at top
   level). Parent links form the knowledge-graph tree used for children lists;
   missing or duplicate `self` values fail the build. `neighbors` values are
-  node names normalized to the same lowercase-hyphen form as `self`/`parent`.
+  expected to already use the normalized lowercase-hyphen node-name form.
 - Every page uses the same `templates/page.html`: page title from the first
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a back

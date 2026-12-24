@@ -503,26 +503,6 @@ static void page_add_neighbor(Page* p, char* neighbor) {
     p->neighbors[p->neighbors_count++] = neighbor;
 }
 
-// Normalize a frontmatter value to the same node-name form as self/parent:
-// lowercase alphanumeric runs separated by single dashes.
-static char* normalize_node_name(const char* start, const char* end) {
-    char* out = xmalloc((size_t)(end - start) + 1);
-    size_t j = 0;
-    bool pending_dash = false;
-    for (const char* s = start; s < end; s++) {
-        unsigned char c = (unsigned char)*s;
-        if (isalnum(c)) {
-            if (pending_dash && j > 0) out[j++] = '-';
-            out[j++] = (char)tolower(c);
-            pending_dash = false;
-        } else if (j > 0) {
-            pending_dash = true;
-        }
-    }
-    out[j] = '\0';
-    return out;
-}
-
 // Parses a comma-separated neighbors list such as [foo, bar, baz].
 static void parse_neighbors(Page* p, const char* start, const char* end) {
     while (start < end) {
@@ -534,7 +514,7 @@ static void parse_neighbors(Page* p, const char* start, const char* end) {
                (neighbor_end[-1] == ' ' || neighbor_end[-1] == '\t' || neighbor_end[-1] == '\r'))
             neighbor_end--;
         if (neighbor_end > neighbor_start)
-            page_add_neighbor(p, normalize_node_name(neighbor_start, neighbor_end));
+            page_add_neighbor(p, copy_trimmed(neighbor_start, neighbor_end));
         if (start < end) start++;
     }
 }
