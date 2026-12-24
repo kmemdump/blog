@@ -28,7 +28,7 @@
 typedef struct {
     char* rel;               // source path relative to notes/public
     char* self;              // frontmatter self (node name), or filename stem
-    char* parent_self;       // frontmatter parent (self name of the parent node)
+    char* parent_node;       // frontmatter parent (self name of the parent node)
     char* title;             // inner HTML of the first <h1>
     char* content;           // raw markdown file
     char* body;              // content with YAML frontmatter stripped
@@ -513,8 +513,7 @@ static void parse_neighbors(Page* p, const char* start, const char* end) {
         while (neighbor_end > neighbor_start &&
                (neighbor_end[-1] == ' ' || neighbor_end[-1] == '\t' || neighbor_end[-1] == '\r'))
             neighbor_end--;
-        if (neighbor_end > neighbor_start)
-            page_add_neighbor(p, copy_trimmed(neighbor_start, neighbor_end));
+        if (neighbor_end > neighbor_start) page_add_neighbor(p, copy_trimmed(neighbor_start, neighbor_end));
         if (start < end) start++;
     }
 }
@@ -552,8 +551,8 @@ static void parse_frontmatter(Page* p) {
             free(p->self);
             p->self = copy_trimmed(line + 5, end);
         } else if (len >= 7 && memcmp(line, "parent:", 7) == 0) {
-            free(p->parent_self);
-            p->parent_self = copy_trimmed(line + 7, end);
+            free(p->parent_node);
+            p->parent_node = copy_trimmed(line + 7, end);
         } else if (len >= 10 && memcmp(line, "neighbors:", 10) == 0) {
             parse_neighbors(p, line + 10, end);
         }
@@ -573,7 +572,7 @@ static char* stem_from_rel(const char* rel) {
     return out;
 }
 
-static char* derive_parent_self(const char* rel) {
+static char* derive_parent_node(const char* rel) {
     const char* slash = strrchr(rel, '/');
     if (!slash) return xstrdup("root");
     const char* dir_end = slash;
@@ -682,9 +681,9 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
             free(p->self);
             p->self = stem_from_rel(p->rel);
         }
-        if (strcmp(p->rel, ROOT_SOURCE) != 0 && (!p->parent_self || !*p->parent_self)) {
-            free(p->parent_self);
-            p->parent_self = derive_parent_self(p->rel);
+        if (strcmp(p->rel, ROOT_SOURCE) != 0 && (!p->parent_node || !*p->parent_node)) {
+            free(p->parent_node);
+            p->parent_node = derive_parent_node(p->rel);
         }
 
         char rel_in_repo[PATH_MAX];
@@ -739,13 +738,13 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
         Page* node = &pages[i];
         size_t parent_node_index = (size_t)-1;
         for (size_t j = 0; j < rels.count; j++) {
-            if (j != i && strcmp(pages[j].self, node->parent_self) == 0) {
+            if (j != i && strcmp(pages[j].self, node->parent_node) == 0) {
                 parent_node_index = j;
                 break;
             }
         }
         if (parent_node_index == (size_t)-1) {
-            fprintf(stderr, "Node %s/%s references missing parent '%s'\n", PUBLIC_DIR, node->rel, node->parent_self);
+            fprintf(stderr, "Node %s/%s references missing parent '%s'\n", PUBLIC_DIR, node->rel, node->parent_node);
             return false;
         }
         node->parent_node_index = (int)parent_node_index;
