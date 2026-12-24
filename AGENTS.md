@@ -11,7 +11,7 @@
 ## Progress (blog-v2)
 
 - 2026-12-24: Blog content now comes from the `public/` directory of the `notes`
-  submodule (submodule commit `a7ba0fe`). The submodule uses sparse checkout
+  submodule (submodule commit `6f29596`, including `public/concepts/`). The submodule uses sparse checkout
   limited to `/public/` via `git -C notes sparse-checkout set --no-cone
   '/public/'`; the `Makefile` `dependencies` target updates the submodule and
   applies that sparse checkout.
@@ -20,17 +20,20 @@
   not treated as pages. `public/root.md` defines the root page at `/`; every
   other page path is its route minus `.md` (`public/logs.md` -> `/logs/`,
   `public/logs/foo.md` -> `/logs/foo/`). Root page is required.
-- Leading YAML frontmatter is parsed for `node:` and `parent:` and stripped
-  before md4c rendering. `node` defaults to the filename stem; `parent`
-  defaults to the directory basename (or `root` at top level). Parent links
-  form the knowledge-graph tree used for children lists; missing or duplicate
-  node references fail the build.
+- Leading YAML frontmatter is parsed for `self:`, `parent:` and `neighbors:`
+  and stripped before md4c rendering. `self` (the node name) defaults to the
+  filename stem; `parent` defaults to the directory basename (or `root` at top
+  level). Parent links form the knowledge-graph tree used for children lists;
+  missing or duplicate `self` values fail the build. `neighbors` values are
+  expected to already use the normalized lowercase-hyphen node-name form.
 - Every page uses the same `templates/page.html`: page title from the first
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a back
   link to the parent when present, and a list of child pages sorted by created
-  date descending then title. The list uses the old index-page `.entry-list`
-  markup. Shared `templates/navbar.html` is injected as `{{navbar}}`.
+  date descending then title. A separate "Adjacent nodes" list links to other
+  nodes whose `neighbors` contain this node's `self` value. Lists use the old
+  index-page `.entry-list` markup. Shared `templates/navbar.html` is injected
+  as `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - `assets/` is copied to `build/dist/assets/` (`robots.txt` gets the configured
