@@ -505,58 +505,17 @@ static void page_add_tag(Page* p, char* tag) {
     p->tags[p->tags_count++] = tag;
 }
 
-// Parses the tags value as either a flow list ([a, b, "c, d"]) or a single
-// scalar string. Tags may contain arbitrary characters, including spaces.
+// Parses a comma-separated tags list such as [foo, bar, baz].
 static void parse_tags(Page* p, const char* start, const char* end) {
-    while (start < end && (*start == ' ' || *start == '\t')) start++;
-    while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
-    if (start >= end) return;
-
-    if (*start == '[') {
-        start++;
-        if (end > start && end[-1] == ']') end--;
-        const char* pos = start;
-        while (pos < end) {
-            while (pos < end && (*pos == ' ' || *pos == '\t' || *pos == ',')) pos++;
-            if (pos >= end) break;
-
-            const char* token_start = pos;
-            if (*pos == '"' || *pos == '\'') {
-                char quote = *pos++;
-                while (pos < end) {
-                    if (*pos == '\\' && pos + 1 < end) {
-                        pos += 2;
-                        continue;
-                    }
-                    if (*pos == quote) {
-                        pos++;
-                        break;
-                    }
-                    pos++;
-                }
-                char* tag = copy_trimmed(token_start, pos);
-                if (*tag)
-                    page_add_tag(p, tag);
-                else
-                    free(tag);
-                while (pos < end && *pos != ',') pos++;
-                if (pos < end) pos++;
-            } else {
-                while (pos < end && *pos != ',') pos++;
-                char* tag = copy_trimmed(token_start, pos);
-                if (*tag)
-                    page_add_tag(p, tag);
-                else
-                    free(tag);
-                if (pos < end) pos++;
-            }
-        }
-    } else {
-        char* tag = copy_trimmed(start, end);
-        if (*tag)
-            page_add_tag(p, tag);
-        else
-            free(tag);
+    while (start < end) {
+        while (start < end && (*start == ' ' || *start == '\t' || *start == '[' || *start == ',')) start++;
+        const char* tag_start = start;
+        while (start < end && *start != ',' && *start != ']') start++;
+        const char* tag_end = start;
+        while (tag_end > tag_start && (tag_end[-1] == ' ' || tag_end[-1] == '\t' || tag_end[-1] == '\r'))
+            tag_end--;
+        if (tag_end > tag_start) page_add_tag(p, copy_trimmed(tag_start, tag_end));
+        if (start < end) start++;
     }
 }
 
@@ -689,34 +648,6 @@ static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
     }
 }
 
-// Canonical node form: lowercase alphanumeric runs separated by single dashes.
-static char* normalize_node_name(const char* s) {
-    size_t len = strlen(s);
-    char* out = xmalloc(len + 1);
-    size_t j = 0;
-    bool pending_dash = false;
-    for (size_t i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (isalnum(c)) {
-            if (pending_dash && j > 0) out[j++] = '-';
-            out[j++] = (char)tolower(c);
-            pending_dash = false;
-        } else if (j > 0) {
-            pending_dash = true;
-        }
-    }
-    out[j] = '\0';
-    return out;
-}
-
-static bool tag_matches_node(const char* tag, const char* node) {
-    if (strcmp(tag, node) == 0) return true;
-    char* normalized = normalize_node_name(tag);
-    bool matches = strcmp(normalized, node) == 0;
-    free(normalized);
-    return matches;
-}
-
 static bool load_pages(Page** out_pages, size_t* out_n) {
     StrList rels;
     strlist_init(&rels);
@@ -833,7 +764,7 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
             const Page* other = &pages[j];
             bool matches = false;
             for (size_t k = 0; k < other->tags_count; k++) {
-                if (tag_matches_node(other->tags[k], target->node)) {
+                if (strcmp(other->tags[k], target->node) == 0) {
                     matches = true;
                     break;
                 }

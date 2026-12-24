@@ -24,17 +24,15 @@
   stripped before md4c rendering. `node` defaults to the filename stem; `parent`
   defaults to the directory basename (or `root` at top level). Parent links
   form the knowledge-graph tree used for children lists; missing or duplicate
-  node references fail the build. `tags` values are preserved as arbitrary
-  strings (spaces and quoted commas supported).
+  node references fail the build. `tags` values are slugified strings.
 - Every page uses the same `templates/page.html`: page title from the first
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a back
   link to the parent when present, and a list of child pages sorted by created
   date descending then title. A separate "Tagged pages" list links to other
-  pages whose tags match this page's node name (raw string match or canonical
-  lowercase-hyphen form, e.g. `artificial intelligence` matches
-  `artificial-intelligence`). Lists use the old index-page `.entry-list`
-  markup. Shared `templates/navbar.html` is injected as `{{navbar}}`.
+  pages whose tags match this page's node name. Lists use the old index-page
+  `.entry-list` markup. Shared `templates/navbar.html` is injected as
+  `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - `assets/` is copied to `build/dist/assets/` (`robots.txt` gets the configured
