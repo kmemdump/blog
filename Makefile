@@ -18,7 +18,7 @@ site: dependencies build
 	./build/blog-builder
 
 serve: site
-	wrangler pages dev build/dist
+	wrangler pages dev build/dist --live-reload
 
 deploy: site
 	wrangler pages deploy build/dist --project-name blog
