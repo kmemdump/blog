@@ -42,6 +42,12 @@ typedef struct {
     size_t* children;     // indices into pages
     size_t children_count;
     size_t children_cap;
+    char** tags;          // literal frontmatter tag strings
+    size_t tags_count;
+    size_t tags_cap;
+    size_t* tagged;       // other pages whose tags match this node name
+    size_t tagged_count;
+    size_t tagged_cap;
 } Page;
 
 typedef struct {
@@ -491,8 +497,71 @@ static char* copy_trimmed(const char* start, const char* end) {
     return out;
 }
 
-// Parses minimal YAML frontmatter for node/parent and points body after the
-// closing delimiter so frontmatter is not rendered as Markdown.
+static void page_add_tag(Page* p, char* tag) {
+    if (p->tags_count == p->tags_cap) {
+        p->tags_cap = p->tags_cap ? p->tags_cap * 2 : 8;
+        p->tags = xrealloc(p->tags, p->tags_cap * sizeof(char*));
+    }
+    p->tags[p->tags_count++] = tag;
+}
+
+// Parses the tags value as either a flow list ([a, b, "c, d"]) or a single
+// scalar string. Tags may contain arbitrary characters, including spaces.
+static void parse_tags(Page* p, const char* start, const char* end) {
+    while (start < end && (*start == ' ' || *start == '\t')) start++;
+    while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
+    if (start >= end) return;
+
+    if (*start == '[') {
+        start++;
+        if (end > start && end[-1] == ']') end--;
+        const char* pos = start;
+        while (pos < end) {
+            while (pos < end && (*pos == ' ' || *pos == '\t' || *pos == ',')) pos++;
+            if (pos >= end) break;
+
+            const char* token_start = pos;
+            if (*pos == '"' || *pos == '\'') {
+                char quote = *pos++;
+                while (pos < end) {
+                    if (*pos == '\\' && pos + 1 < end) {
+                        pos += 2;
+                        continue;
+                    }
+                    if (*pos == quote) {
+                        pos++;
+                        break;
+                    }
+                    pos++;
+                }
+                char* tag = copy_trimmed(token_start, pos);
+                if (*tag)
+                    page_add_tag(p, tag);
+                else
+                    free(tag);
+                while (pos < end && *pos != ',') pos++;
+                if (pos < end) pos++;
+            } else {
+                while (pos < end && *pos != ',') pos++;
+                char* tag = copy_trimmed(token_start, pos);
+                if (*tag)
+                    page_add_tag(p, tag);
+                else
+                    free(tag);
+                if (pos < end) pos++;
+            }
+        }
+    } else {
+        char* tag = copy_trimmed(start, end);
+        if (*tag)
+            page_add_tag(p, tag);
+        else
+            free(tag);
+    }
+}
+
+// Parses minimal YAML frontmatter for node/parent/tags and points body after
+// the closing delimiter so frontmatter is not rendered as Markdown.
 static void parse_frontmatter(Page* p) {
     p->body = p->content;
     const char* s = p->content;
@@ -526,6 +595,8 @@ static void parse_frontmatter(Page* p) {
         } else if (len >= 7 && memcmp(line, "parent:", 7) == 0) {
             free(p->parent_node);
             p->parent_node = copy_trimmed(line + 7, end);
+        } else if (len >= 5 && memcmp(line, "tags:", 5) == 0) {
+            parse_tags(p, line + 5, end);
         }
         line = (end < close_line && *end == '\n') ? end + 1 : close_line;
     }
@@ -593,21 +664,57 @@ static void page_add_child(Page* p, size_t child_index) {
     p->children[p->children_count++] = child_index;
 }
 
-static void sort_page_children(Page* pages, Page* parent) {
-    for (size_t i = 1; i < parent->children_count; i++) {
-        size_t key = parent->children[i];
+static void page_add_tagged(Page* p, size_t tagged_index) {
+    if (p->tagged_count == p->tagged_cap) {
+        p->tagged_cap = p->tagged_cap ? p->tagged_cap * 2 : 8;
+        p->tagged = xrealloc(p->tagged, p->tagged_cap * sizeof(size_t));
+    }
+    p->tagged[p->tagged_count++] = tagged_index;
+}
+
+static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
+    for (size_t i = 1; i < count; i++) {
+        size_t key = refs[i];
         size_t j = i;
         while (j > 0) {
-            Page* a = &pages[parent->children[j - 1]];
+            Page* a = &pages[refs[j - 1]];
             Page* b = &pages[key];
             int c = strcmp(b->created_iso, a->created_iso);  // desc by date
             if (c == 0) c = strcmp(a->title, b->title);
             if (c <= 0) break;
-            parent->children[j] = parent->children[j - 1];
+            refs[j] = refs[j - 1];
             j--;
         }
-        parent->children[j] = key;
+        refs[j] = key;
     }
+}
+
+// Canonical node form: lowercase alphanumeric runs separated by single dashes.
+static char* normalize_node_name(const char* s) {
+    size_t len = strlen(s);
+    char* out = xmalloc(len + 1);
+    size_t j = 0;
+    bool pending_dash = false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (isalnum(c)) {
+            if (pending_dash && j > 0) out[j++] = '-';
+            out[j++] = (char)tolower(c);
+            pending_dash = false;
+        } else if (j > 0) {
+            pending_dash = true;
+        }
+    }
+    out[j] = '\0';
+    return out;
+}
+
+static bool tag_matches_node(const char* tag, const char* node) {
+    if (strcmp(tag, node) == 0) return true;
+    char* normalized = normalize_node_name(tag);
+    bool matches = strcmp(normalized, node) == 0;
+    free(normalized);
+    return matches;
 }
 
 static bool load_pages(Page** out_pages, size_t* out_n) {
@@ -715,7 +822,25 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
     }
 
     for (size_t i = 0; i < rels.count; i++) {
-        sort_page_children(pages, &pages[i]);
+        sort_page_refs(pages, pages[i].children, pages[i].children_count);
+    }
+
+    // A page lists other pages whose tags match this page's node name.
+    for (size_t i = 0; i < rels.count; i++) {
+        Page* target = &pages[i];
+        for (size_t j = 0; j < rels.count; j++) {
+            if (j == i) continue;
+            const Page* other = &pages[j];
+            bool matches = false;
+            for (size_t k = 0; k < other->tags_count; k++) {
+                if (tag_matches_node(other->tags[k], target->node)) {
+                    matches = true;
+                    break;
+                }
+            }
+            if (matches) page_add_tagged(target, j);
+        }
+        sort_page_refs(pages, target->tagged, target->tagged_count);
     }
 
     for (size_t i = 0; i < rels.count; i++) free(rels.items[i]);
@@ -794,6 +919,12 @@ typedef struct {
 } PageItem;
 
 typedef struct {
+    PageItem* items;
+    size_t count;
+    size_t next;
+} PageItemList;
+
+typedef struct {
     char* navbar;      // pre-rendered HTML (not escaped)
     char* title;       // extracted from rendered markdown HTML
     char* created;
@@ -802,10 +933,8 @@ typedef struct {
     char* back_url;
     char* back_parent_title;
     int has_parent;
-    int children_count;
-    PageItem* items;
-    size_t count;
-    size_t next;
+    PageItemList children;
+    PageItemList tagged;
 } PageView;
 
 static bool page_item_get(void* data, const char* key, size_t len, tinytemplate_value_t* value) {
@@ -823,8 +952,15 @@ static bool page_item_get(void* data, const char* key, size_t len, tinytemplate_
 
 static bool page_view_next_child(void* data, tinytemplate_value_t* value) {
     PageView* v = data;
-    if (v->next >= v->count) return false;
-    tinytemplate_set_dict(value, &v->items[v->next++], page_item_get);
+    if (v->children.next >= v->children.count) return false;
+    tinytemplate_set_dict(value, &v->children.items[v->children.next++], page_item_get);
+    return true;
+}
+
+static bool page_view_next_tagged(void* data, tinytemplate_value_t* value) {
+    PageView* v = data;
+    if (v->tagged.next >= v->tagged.count) return false;
+    tinytemplate_set_dict(value, &v->tagged.items[v->tagged.next++], page_item_get);
     return true;
 }
 
@@ -847,13 +983,38 @@ static bool page_view_get(void* userp, const char* key, size_t len, tinytemplate
     else if (key_is(key, len, "has_parent"))
         tinytemplate_set_int(value, v->has_parent);
     else if (key_is(key, len, "children_count"))
-        tinytemplate_set_int(value, v->children_count);
+        tinytemplate_set_int(value, (int)v->children.count);
     else if (key_is(key, len, "children")) {
-        v->next = 0;
+        v->children.next = 0;
         tinytemplate_set_array(value, v, page_view_next_child);
+    } else if (key_is(key, len, "tagged_count"))
+        tinytemplate_set_int(value, (int)v->tagged.count);
+    else if (key_is(key, len, "tagged")) {
+        v->tagged.next = 0;
+        tinytemplate_set_array(value, v, page_view_next_tagged);
     } else
         return false;
     return true;
+}
+
+static PageItem* build_page_items(const Page* pages, const size_t* refs, size_t count) {
+    PageItem* items = xmalloc((count ? count : 1) * sizeof(PageItem));
+    for (size_t i = 0; i < count; i++) {
+        const Page* page = &pages[refs[i]];
+        items[i].url = html_escape(page->url);
+        items[i].title = xstrdup(page->title);
+        items[i].date = html_escape(page->created_iso);
+    }
+    return items;
+}
+
+static void free_page_items(PageItem* items, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free(items[i].url);
+        free(items[i].title);
+        free(items[i].date);
+    }
+    free(items);
 }
 
 static bool render_page(const Template* t, const Page* pages, const Page* p, const char* navbar) {
@@ -885,26 +1046,18 @@ static bool render_page(const Template* t, const Page* pages, const Page* p, con
         .back_url = html_escape(p->parent >= 0 ? pages[p->parent].url : ""),
         .back_parent_title = xstrdup(p->parent >= 0 ? pages[p->parent].title : ""),
         .has_parent = p->parent >= 0 ? 1 : 0,
-        .children_count = (int)p->children_count,
-        .items = xmalloc((p->children_count ? p->children_count : 1) * sizeof(PageItem)),
-        .count = p->children_count,
-        .next = 0,
+        .children = {.items = build_page_items(pages, p->children, p->children_count),
+                     .count = p->children_count,
+                     .next = 0},
+        .tagged = {.items = build_page_items(pages, p->tagged, p->tagged_count),
+                   .count = p->tagged_count,
+                   .next = 0},
     };
-    for (size_t i = 0; i < p->children_count; i++) {
-        const Page* child = &pages[p->children[i]];
-        v.items[i].url = html_escape(child->url);
-        v.items[i].title = xstrdup(child->title);
-        v.items[i].date = html_escape(child->created_iso);
-    }
 
     bool ok = template_render(t, p->out_file, page_view_get, &v);
 
-    for (size_t i = 0; i < p->children_count; i++) {
-        free(v.items[i].url);
-        free(v.items[i].title);
-        free(v.items[i].date);
-    }
-    free(v.items);
+    free_page_items(v.children.items, v.children.count);
+    free_page_items(v.tagged.items, v.tagged.count);
     free(v.navbar);
     free(v.title);
     free(v.created);
