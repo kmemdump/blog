@@ -21,9 +21,7 @@
 #define OBSERVATIONS_DIR "notes/observations"
 #define ENTRY_ASSETS_SUBDIR "assets"
 #define ASSETS_DIR "assets"
-#define TAGS_FILE "tags"
 #define ROBOTS_FILE "robots.txt"
-#define TAGS_PATH ASSETS_DIR "/" TAGS_FILE
 #define OUT_DIR "build/dist"
 #define OUT_ARCHIVE_DIR "archive"
 #define OUT_OBSERVATIONS_DIR "observations"
@@ -43,9 +41,7 @@ typedef struct {
     char month[3];
     char day[3];
     char* content;
-    char* html;  // rendered markdown
-    char** tags;
-    size_t tags_count;
+    char* html;     // rendered markdown
     char* out_dir;  // build/dist/archive/YYYY/MM/DD/slug
     char* out_rel;  // out_dir/index.html
     char* url;      // /archive/YYYY/MM/DD/slug/ or /observations/slug/
@@ -237,8 +233,7 @@ static char* build_robots_txt(const char* src_path, const char* site_url) {
     return out;
 }
 
-// Copies every regular file in ASSETS_DIR to OUT_DIR/ASSETS_DIR, except the
-// tags list, which is generator input rather than site content.
+// Copies every regular file in ASSETS_DIR to OUT_DIR/ASSETS_DIR
 static bool copy_assets(const char* site_url) {
     if (!mkdir_p(OUT_DIR "/" ASSETS_DIR)) return false;
     DIR* dir = opendir(ASSETS_DIR);
@@ -247,7 +242,6 @@ static bool copy_assets(const char* site_url) {
     struct dirent* de;
     while (ok && (de = readdir(dir)) != NULL) {
         if (de->d_name[0] == '.') continue;
-        if (strcmp(de->d_name, TAGS_FILE) == 0) continue;
         char src[PATH_MAX], dst_assets[PATH_MAX];
         snprintf(src, sizeof(src), "%s/%s", ASSETS_DIR, de->d_name);
         snprintf(dst_assets, sizeof(dst_assets), "%s/%s/%s", OUT_DIR, ASSETS_DIR, de->d_name);
@@ -461,27 +455,6 @@ static void add_words_from_text(StrList* words, const char* text) {
     }
 }
 
-static void load_asset_tags(StrList* words) {
-    char* content = read_file(TAGS_PATH);
-    if (!content) return;
-    char buf[MAX_WORD_LEN];
-    size_t bi = 0;
-    for (const unsigned char* p = (const unsigned char*)content;; p++) {
-        unsigned char c = *p;
-        if (c && !isspace(c)) {
-            if (bi + 1 < sizeof(buf)) buf[bi++] = (char)tolower(c);
-        } else {
-            if (bi > 0) {
-                buf[bi] = 0;
-                strlist_add_unique(words, buf);
-                bi = 0;
-            }
-            if (!c) break;
-        }
-    }
-    free(content);
-}
-
 static char* html_escape(const char* s) {
     size_t extra = 0;
     for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
@@ -646,17 +619,7 @@ typedef struct {
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
     char* back_url;
-    char** tags;
-    size_t tags_count;
-    size_t tags_next;
 } EntryView;
-
-static bool entry_view_next_tag(void* data, tinytemplate_value_t* value) {
-    EntryView* v = data;
-    if (v->tags_next >= v->tags_count) return false;
-    set_cstring(value, v->tags[v->tags_next++]);
-    return true;
-}
 
 static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplate_value_t* value) {
     EntryView* v = ((RenderCtx*)userp)->view;
@@ -672,10 +635,7 @@ static bool entry_view_get(void* userp, const char* key, size_t len, tinytemplat
         set_cstring(value, v->content);
     else if (key_is(key, len, "back_url"))
         set_cstring(value, v->back_url);
-    else if (key_is(key, len, "tags")) {
-        v->tags_next = 0;
-        tinytemplate_set_array(value, v, entry_view_next_tag);
-    } else
+    else
         return false;
     return true;
 }
@@ -688,15 +648,10 @@ static bool render_entry(const Template* t, const Entry* e, const char* back_url
         .published = html_escape(e->last_changed_iso),
         .content = e->html,
         .back_url = html_escape(back_url),
-        .tags = xmalloc((e->tags_count ? e->tags_count : 1) * sizeof(char*)),
-        .tags_count = e->tags_count,
     };
-    for (size_t i = 0; i < e->tags_count; i++) v.tags[i] = html_escape(e->tags[i]);
 
     bool ok = template_render(t, e->out_rel, entry_view_get, &v);
 
-    for (size_t i = 0; i < v.tags_count; i++) free(v.tags[i]);
-    free(v.tags);
     free(v.navbar);
     free(v.title);
     free(v.created);
@@ -820,7 +775,8 @@ static void sitemap_add_url(XMLNode* urlset, const char* loc_str, const char* la
     }
 }
 
-static void sitemap_add_section(XMLNode* urlset, const char* site_url, const char* index_url, Entry* entries, size_t n) {
+static void sitemap_add_section(XMLNode* urlset, const char* site_url, const char* index_url, Entry* entries,
+                                size_t n) {
     char index_loc_str[PATH_MAX];
     snprintf(index_loc_str, sizeof(index_loc_str), "%s%s", site_url, index_url);
     const char* latest = NULL;
@@ -837,8 +793,8 @@ static void sitemap_add_section(XMLNode* urlset, const char* site_url, const cha
     }
 }
 
-static bool write_sitemap(const char* out_path, const char* site_url, Entry* entries, size_t n,
-                          Entry* observations, size_t observations_n) {
+static bool write_sitemap(const char* out_path, const char* site_url, Entry* entries, size_t n, Entry* observations,
+                          size_t observations_n) {
     XMLNode* urlset = xml_node_new(NULL, "urlset", NULL);
     if (!urlset) return false;
     xml_node_add_attr(urlset, "xmlns", "http://www.sitemaps.org/schemas/sitemap/0.9");
@@ -908,24 +864,9 @@ static bool load_entries(const SectionConfig* cfg, Entry** out_entries, size_t* 
         e->html = render_markdown_html(e->content);
         e->title = extract_title_from_html(e->html);
 
-        StrList asset_tags;
-        strlist_init(&asset_tags);
         StrList md_words;
         strlist_init(&md_words);
-        load_asset_tags(&asset_tags);
         add_words_from_text(&md_words, e->content);
-        StrList tags;
-        strlist_init(&tags);
-        for (size_t ti = 0; ti < asset_tags.count; ti++) {
-            if (strlist_contains(&md_words, asset_tags.items[ti])) {
-                strlist_add_unique(&tags, asset_tags.items[ti]);
-            }
-        }
-        strlist_sort(&tags);
-        e->tags = tags.items;
-        e->tags_count = tags.count;
-        for (size_t ti = 0; ti < asset_tags.count; ti++) free(asset_tags.items[ti]);
-        free(asset_tags.items);
         for (size_t ti = 0; ti < md_words.count; ti++) free(md_words.items[ti]);
         free(md_words.items);
 
@@ -1034,8 +975,8 @@ int main(void) {
         free(site_url);
         return 1;
     }
-    if (!render_index(&index_tmpl, OUT_DIR "/" OUT_OBSERVATIONS_DIR "/index.html", observations, observations_n,
-                      navbar, observation_section.index_title, observation_section.index_heading)) {
+    if (!render_index(&index_tmpl, OUT_DIR "/" OUT_OBSERVATIONS_DIR "/index.html", observations, observations_n, navbar,
+                      observation_section.index_title, observation_section.index_heading)) {
         free(site_url);
         return 1;
     }

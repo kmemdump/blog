@@ -101,24 +101,6 @@ a {
     font-size: 0.95rem;
 }
 
-.meta .tags {
-    margin-top: 0.35rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    align-items: center;
-}
-
-.tag {
-    display: inline-block;
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    padding: 0.05rem 0.4rem;
-    font-size: 0.85rem;
-    color: #333;
-    background: #f7f7f7;
-}
-
 .entry-content,
 .entry-raw {
     max-width: var(--max-width);
@@ -149,9 +131,17 @@ a {
     line-height: 1.25;
 }
 
-.markdown-body h1 { font-size: 1.6rem; }
-.markdown-body h2 { font-size: 1.35rem; }
-.markdown-body h3 { font-size: 1.15rem; }
+.markdown-body h1 {
+    font-size: 1.6rem;
+}
+
+.markdown-body h2 {
+    font-size: 1.35rem;
+}
+
+.markdown-body h3 {
+    font-size: 1.15rem;
+}
 
 .markdown-body code {
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
