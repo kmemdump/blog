@@ -1,7 +1,8 @@
 .PHONY: nob build site serve clean deploy
 
 dependencies:
-	git submodule update --remote
+	git submodule update --init --remote
+	git -C notes sparse-checkout set --no-cone '/public/'
 
 nob: nob.c nob.h
 	mkdir -p build && \

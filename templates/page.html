@@ -3,16 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{page_title}}</title>
+  <title>{{title}}</title>
   <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
 {{navbar}}
   <main class="page">
-    <h1>{{heading}}</h1>
-    <ul class="entry-list">{% for entry in entries %}
+    {% if has_parent %}<a class="back" href="{{back_url}}">&larr; {{back_parent_title}}</a>{% end %}
+    <header class="entry-header">
+      <div class="meta">
+        <div class="created">Created: <time datetime="{{created}}">{{created}}</time></div>
+        <div class="published">Published: <time datetime="{{published}}">{{published}}</time></div>
+      </div>
+    </header>
+    <article class="entry-content markdown-body">{{content}}</article>
+    {% if children_count %}<ul class="entry-list">{% for entry in children %}
       <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
-    </ul>
+    </ul>{% end %}
     <footer class="site-footer">
       <p>&copy; Copyright 2026 by Krishen Mohan. Content licensed under the <a href="https://creativecommons.org/licenses/by-nc/4.0/">Creative Commons Attribution-NonCommercial 4.0 International License</a>.</p>
     </footer>
