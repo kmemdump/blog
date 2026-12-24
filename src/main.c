@@ -360,7 +360,9 @@ static char* get_created_iso(const char* filepath_in_repo) {
     // Commits that added the file, following renames, newest first; the last
     // line is the commit that first created it.
     char cmd[PATH_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "git -C notes log --follow --diff-filter=A --format=%%aI -- \"%s\"", filepath_in_repo);
+    snprintf(cmd, sizeof(cmd),
+             "git -C notes log --follow --find-renames=20%% --diff-filter=A --format=%%aI -- \"%s\"",
+             filepath_in_repo);
     char* out = run_command_capture(cmd);
     if (!out || out[0] == '\0') {
         if (out) free(out);
