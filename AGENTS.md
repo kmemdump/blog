@@ -22,8 +22,6 @@
   the entry URL. Published is the file's last edit (`git -C notes log -1
   --format=%aI -- essays/<file>`). The index still shows and sorts by the
   published date.
-- Tags: deterministic intersection of normalized tokens from markdown content
-  and `assets/tags` (lowercased `[A-Za-z0-9]+` tokens, deduped and sorted).
 - Entry pages render markdown with `zero-md` v3, loaded from the jsDelivr CDN
   (approved by the user): `<zero-md
   src="/archive/{YYYY}/{MM}/{DD}/{slug}/index.md">`. The generator writes each
@@ -48,7 +46,7 @@
   scripts/serve.js`, serves `build/dist` on port 8080 by default, override with
   `PORT`), `clean` (removes `build/`).
 - Site output goes to `build/dist` (`index.html`, `archive/`, and a copy of
-  `assets/` without `tags`). `build/` is gitignored; generated files are not
+  `assets/` ). `build/` is gitignored; generated files are not
   committed. The previously committed root `index.html` and `archive/` were
   deleted from the worktree.
 - Each essay markdown file is rendered once with md4c during loading; titles
