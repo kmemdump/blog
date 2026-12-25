@@ -186,9 +186,9 @@ static bool copy_file(const char* src, const char* dst) {
 }
 
 static char* get_site_url(void) {
-    const char* domain = getenv("BLOG_DOMAIN");
+    const char* domain = getenv("DOMAIN");
     if (!domain || !*domain) {
-        fprintf(stderr, "BLOG_DOMAIN is not set\n");
+        fprintf(stderr, "DOMAIN is not set\n");
         exit(1);
     }
     size_t len = strlen("https://") + strlen(domain) + 1;

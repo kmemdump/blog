@@ -16,13 +16,13 @@ site: dependencies build
 	set -a && \
 	if [ -f .env ]; then . ./.env; fi && \
 	set +a && \
-	./build/blog-builder
+	./build/static-site-builder
 
 serve: site
 	wrangler pages dev build/dist --live-reload
 
 deploy: site
-	wrangler pages deploy build/dist --project-name blog
+	wrangler pages deploy build/dist --project-name public-knowledge-graph
 
 clean:
 	rm -rf build
