@@ -650,6 +650,136 @@ static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
     }
 }
 
+// Resolves a relative path against the directory containing current_rel,
+// returning a normalized path relative to PUBLIC_DIR. Returns false if the
+// target escapes PUBLIC_DIR or does not fit in out.
+static bool resolve_relative_target(const char* current_rel, const char* target, char* out, size_t out_cap) {
+    const char* slash = strrchr(current_rel, '/');
+    size_t base_len = slash ? (size_t)(slash - current_rel) : 0;
+    char combined[PATH_MAX];
+    int written;
+    if (base_len > 0)
+        written = snprintf(combined, sizeof(combined), "%.*s/%s", (int)base_len, current_rel, target);
+    else
+        written = snprintf(combined, sizeof(combined), "%s", target);
+    if (written < 0 || (size_t)written >= sizeof(combined)) return false;
+
+    size_t len = strlen(combined);
+    while (len > 0 && combined[len - 1] == '/') combined[--len] = '\0';
+
+    char result[PATH_MAX];
+    size_t rlen = 0;
+    result[0] = '\0';
+    const char* p = combined;
+    while (*p) {
+        while (*p == '/') p++;
+        if (!*p) break;
+        const char* seg = p;
+        while (*p && *p != '/') p++;
+        size_t seg_len = (size_t)(p - seg);
+        if (seg_len == 1 && seg[0] == '.') continue;
+        if (seg_len == 2 && seg[0] == '.' && seg[1] == '.') {
+            if (rlen == 0) return false;
+            while (rlen > 0 && result[rlen - 1] != '/') rlen--;
+            if (rlen > 0) rlen--;
+            result[rlen] = '\0';
+            continue;
+        }
+        if (rlen + seg_len + 1 > sizeof(result)) return false;
+        if (rlen > 0) result[rlen++] = '/';
+        memcpy(result + rlen, seg, seg_len);
+        rlen += seg_len;
+        result[rlen] = '\0';
+    }
+    if (strlen(result) >= out_cap) return false;
+    strcpy(out, result);
+    return true;
+}
+
+static const Page* find_page_by_rel(const Page* pages, size_t n, const char* rel) {
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(pages[i].rel, rel) == 0) return &pages[i];
+    }
+    return NULL;
+}
+
+// Maps a relative link to another note (e.g. ./foo or ./foo.md) to that page's
+// URL, preserving any #fragment or ?query. Returns NULL when the href is not a
+// relative note link and should be left as-is.
+static char* resolve_note_href(const char* current_rel, const char* href, const Page* pages, size_t n) {
+    if (!href[0] || href[0] == '/' || href[0] == '#') return NULL;
+    for (const char* c = href; *c && *c != '/' && *c != '#' && *c != '?'; c++) {
+        if (*c == ':') return NULL;  // URL scheme such as https: or mailto:
+    }
+
+    const char* suffix = strpbrk(href, "#?");
+    size_t target_len = suffix ? (size_t)(suffix - href) : strlen(href);
+    if (target_len == 0 || target_len >= PATH_MAX) return NULL;
+    char target[PATH_MAX];
+    memcpy(target, href, target_len);
+    target[target_len] = '\0';
+
+    char resolved[PATH_MAX];
+    if (!resolve_relative_target(current_rel, target, resolved, sizeof(resolved))) return NULL;
+    if (!resolved[0]) return NULL;
+
+    const Page* match = find_page_by_rel(pages, n, resolved);
+    if (!match && !ends_with(resolved, ".md")) {
+        char candidate[PATH_MAX];
+        int written = snprintf(candidate, sizeof(candidate), "%s.md", resolved);
+        if (written > 0 && (size_t)written < sizeof(candidate))
+            match = find_page_by_rel(pages, n, candidate);
+    }
+    if (!match) return NULL;
+
+    char* url = html_escape(match->url);
+    size_t suffix_len = suffix ? strlen(suffix) : 0;
+    size_t len = strlen(url) + suffix_len + 1;
+    char* out = xmalloc(len);
+    snprintf(out, len, "%s%s", url, suffix ? suffix : "");
+    free(url);
+    return out;
+}
+
+// Rewrites relative Markdown links to other notes in rendered HTML so they
+// point at the generated page routes instead of resolving against the current
+// page's URL. Image and asset links (e.g. ./.assets/...) are left untouched.
+static char* rewrite_note_links(const char* html, const char* current_rel, const Page* pages, size_t n) {
+    static const char marker[] = "<a href=\"";
+    size_t marker_len = sizeof(marker) - 1;
+    HtmlBuf b = {0};
+    const char* p = html;
+    for (;;) {
+        const char* found = strstr(p, marker);
+        if (!found) {
+            html_buf_append(p, (MD_SIZE)strlen(p), &b);
+            break;
+        }
+        html_buf_append(p, (MD_SIZE)((size_t)(found - p) + marker_len), &b);
+        const char* href_start = found + marker_len;
+        const char* href_end = strchr(href_start, '"');
+        if (!href_end) {
+            html_buf_append(href_start, (MD_SIZE)strlen(href_start), &b);
+            break;
+        }
+        size_t href_len = (size_t)(href_end - href_start);
+        char* href = xmalloc(href_len + 1);
+        memcpy(href, href_start, href_len);
+        href[href_len] = '\0';
+
+        char* replacement = resolve_note_href(current_rel, href, pages, n);
+        if (replacement) {
+            html_buf_append(replacement, (MD_SIZE)strlen(replacement), &b);
+            free(replacement);
+        } else {
+            html_buf_append(href, (MD_SIZE)href_len, &b);
+        }
+        free(href);
+        p = href_end;
+    }
+    return b.data;
+}
+
 static bool load_pages(Page** out_pages, size_t* out_n) {
     StrList rels;
     strlist_init(&rels);
@@ -719,6 +849,12 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
             free(route);
         }
         p->out_file = path_join2(p->out_dir, "index.html");
+    }
+
+    for (size_t i = 0; i < rels.count; i++) {
+        char* html = rewrite_note_links(pages[i].html, pages[i].rel, pages, rels.count);
+        free(pages[i].html);
+        pages[i].html = html;
     }
 
     if (root == (size_t)-1) {

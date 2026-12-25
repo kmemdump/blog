@@ -36,6 +36,10 @@
   as `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
+- Relative Markdown links to other notes (e.g. `./other-note` or
+  `./other-note.md`) are resolved against the current note's source path and
+  rewritten to the target page's route, preserving fragments/queries. Links to
+  non-note assets are left relative.
 - `assets/` is copied to `build/dist/assets/` (`robots.txt` gets the configured
   `DOMAIN`); `sitemap.xml` includes every generated page. `build/` is
   gitignored and generated files are not committed.
