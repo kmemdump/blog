@@ -45,7 +45,7 @@ typedef struct {
     char** neighbors;  // normalized frontmatter neighbor node names
     size_t neighbors_count;
     size_t neighbors_cap;
-    size_t* neighbor_node_indices;  // other nodes whose neighbors include this self
+    size_t* neighbor_node_indices;  // node indices named in frontmatter neighbors
     size_t neighbor_node_indices_count;
     size_t neighbor_node_indices_cap;
 } Page;
@@ -623,6 +623,9 @@ static void page_add_child(Page* p, size_t child_index) {
 }
 
 static void page_add_neighbor_node_indices(Page* p, size_t neighbor_node_index) {
+    for (size_t i = 0; i < p->neighbor_node_indices_count; i++) {
+        if (p->neighbor_node_indices[i] == neighbor_node_index) return;
+    }
     if (p->neighbor_node_indices_count == p->neighbor_node_indices_cap) {
         p->neighbor_node_indices_cap = p->neighbor_node_indices_cap ? p->neighbor_node_indices_cap * 2 : 8;
         p->neighbor_node_indices = xrealloc(p->neighbor_node_indices, p->neighbor_node_indices_cap * sizeof(size_t));
@@ -755,20 +758,16 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
         sort_page_refs(pages, pages[i].children, pages[i].children_count);
     }
 
-    // A node lists adjacent nodes whose neighbors include this node's self.
+    // A node's adjacent nodes are the pages named in its frontmatter neighbors.
     for (size_t i = 0; i < rels.count; i++) {
         Page* node = &pages[i];
-        for (size_t j = 0; j < rels.count; j++) {
-            if (j == i) continue;
-            const Page* neighbor_node = &pages[j];
-            bool is_neighbor = false;
-            for (size_t k = 0; k < neighbor_node->neighbors_count; k++) {
-                if (strcmp(neighbor_node->neighbors[k], node->self) == 0) {
-                    is_neighbor = true;
+        for (size_t k = 0; k < node->neighbors_count; k++) {
+            for (size_t j = 0; j < rels.count; j++) {
+                if (j != i && strcmp(pages[j].self, node->neighbors[k]) == 0) {
+                    page_add_neighbor_node_indices(node, j);
                     break;
                 }
             }
-            if (is_neighbor) page_add_neighbor_node_indices(node, j);
         }
         sort_page_refs(pages, node->neighbor_node_indices, node->neighbor_node_indices_count);
     }
