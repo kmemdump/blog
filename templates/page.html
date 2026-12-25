@@ -22,7 +22,7 @@
     </ul>{% end %}
     {% if neighbor_node_indices_count %}
     <section class="neighbor-node-pages">
-      <h2>Adjacent nodes</h2>
+      <h3>Adjacent nodes</h3>
       <ul class="entry-list">{% for entry in neighbor_node_indices %}
         <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
       </ul>

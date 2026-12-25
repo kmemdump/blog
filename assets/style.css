@@ -212,6 +212,11 @@ a {
     white-space: pre-wrap;
 }
 
+.neighbor-node-pages h3 {
+    font-size: 1rem;
+    color: #888;
+}
+
 .site-footer {
     margin-top: 2rem;
     padding-top: 1rem;
