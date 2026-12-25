@@ -1,10 +1,10 @@
 ## Worktrees
 
 - Create every new worktree under `~/Repos/.worktrees/`, e.g.
-  `git worktree add ~/Repos/.worktrees/public-knowledge-graph--<name> -b <branch> main`.
+  `git worktree add ~/Repos/.worktrees/public-knowledge-graph-website--<name> -b <branch> main`.
   Do not create worktrees as siblings of the main checkout.
 - Copy the gitignored `.env` file from the main checkout into every new
-  worktree (`cp ~/Repos/public-knowledge-graph/.env ~/Repos/.worktrees/public-knowledge-graph--<name>/.env`) so
+  worktree (`cp ~/Repos/public-knowledge-graph/.env ~/Repos/.worktrees/public-knowledge-graph-website--<name>/.env`) so
   `make site`/`make serve` can pick up `DOMAIN`; it is not tracked, so a
   fresh worktree will not have it.
 
