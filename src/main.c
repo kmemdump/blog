@@ -350,36 +350,121 @@ static void strip_timezone(char* iso) {
     }
 }
 
-static char* get_last_edit_iso(const char* filepath_in_repo) {
-    char cmd[PATH_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "git -C notes log -1 --format=%%aI -- \"%s\"", filepath_in_repo);
-    char* out = run_command_capture(cmd);
-    if (!out || out[0] == '\0') {
-        if (out) free(out);
-        out = xstrdup("1970-01-01T00:00:00");
+typedef struct {
+    char* path;
+    char* created;
+    char* changed;
+} PathDateEntry;
+
+typedef struct {
+    PathDateEntry* items;
+    size_t count;
+    size_t cap;
+} PathDateMap;
+
+static PathDateEntry* path_date_find(const PathDateMap* map, const char* path) {
+    for (size_t i = 0; i < map->count; i++) {
+        if (strcmp(map->items[i].path, path) == 0) return &map->items[i];
     }
-    strip_timezone(out);
-    return out;
+    return NULL;
 }
 
-static char* get_created_iso(const char* filepath_in_repo) {
-    // Commits that added the file, following renames, newest first; the last
-    // line is the commit that first created it.
-    char cmd[PATH_MAX * 2];
-    snprintf(cmd, sizeof(cmd), "git -C notes log --follow --find-renames=20%% --diff-filter=A --format=%%aI -- \"%s\"",
-             filepath_in_repo);
-    char* out = run_command_capture(cmd);
-    if (!out || out[0] == '\0') {
-        if (out) free(out);
-        char* fallback = xstrdup("1970-01-01T00:00:00");
-        strip_timezone(fallback);
-        return fallback;
+static PathDateEntry* path_date_ensure(PathDateMap* map, const char* path) {
+    PathDateEntry* entry = path_date_find(map, path);
+    if (entry) return entry;
+    if (map->count == map->cap) {
+        map->cap = map->cap ? map->cap * 2 : 64;
+        map->items = xrealloc(map->items, map->cap * sizeof(*map->items));
     }
-    char* last_line = strrchr(out, '\n');
-    char* created = last_line ? xstrdup(last_line + 1) : out;
-    if (last_line) free(out);
-    strip_timezone(created);
-    return created;
+    entry = &map->items[map->count++];
+    entry->path = xstrdup(path);
+    entry->created = NULL;
+    entry->changed = NULL;
+    return entry;
+}
+
+static void path_date_set_created_if_absent(PathDateMap* map, const char* path, const char* date) {
+    PathDateEntry* entry = path_date_ensure(map, path);
+    if (!entry->created) entry->created = xstrdup(date);
+}
+
+static void path_date_set_changed(PathDateMap* map, const char* path, const char* date) {
+    PathDateEntry* entry = path_date_ensure(map, path);
+    free(entry->changed);
+    entry->changed = xstrdup(date);
+}
+
+static void path_dates_free(PathDateMap* map) {
+    for (size_t i = 0; i < map->count; i++) {
+        free(map->items[i].path);
+        free(map->items[i].created);
+        free(map->items[i].changed);
+    }
+    free(map->items);
+    map->items = NULL;
+    map->count = 0;
+    map->cap = 0;
+}
+
+// Fetches creation and last-change commit dates for every path in one git log
+// pass, propagating creation dates across renames.
+static void path_dates_load(PathDateMap* map) {
+    map->items = NULL;
+    map->count = 0;
+    map->cap = 0;
+
+    char* out = run_command_capture("git -C notes log --reverse --format=%x01%aI --name-status -M20%");
+    if (!out || !out[0]) {
+        free(out);
+        return;
+    }
+
+    char* commit_date = NULL;
+    char* line = out;
+    while (*line) {
+        char* nl = strchr(line, '\n');
+        if (nl) *nl = '\0';
+
+        if (line[0] == '\x01') {
+            commit_date = line + 1;
+            strip_timezone(commit_date);
+        } else if (line[0] != '\0' && commit_date) {
+            char* tab = strchr(line, '\t');
+            if (tab) {
+                *tab = '\0';
+                char* path = tab + 1;
+                if (line[0] == 'A') {
+                    path_date_set_created_if_absent(map, path, commit_date);
+                    path_date_set_changed(map, path, commit_date);
+                } else if (line[0] == 'R' || line[0] == 'C') {
+                    char* old_path = path;
+                    char* tab2 = strchr(old_path, '\t');
+                    if (tab2) {
+                        *tab2 = '\0';
+                        char* new_path = tab2 + 1;
+                        PathDateEntry* old_entry = path_date_find(map, old_path);
+                        char* inherited = NULL;
+                        if (old_entry && old_entry->created) inherited = xstrdup(old_entry->created);
+                        PathDateEntry* new_entry = path_date_ensure(map, new_path);
+                        if (!new_entry->created && inherited) {
+                            new_entry->created = inherited;
+                            inherited = NULL;
+                        }
+                        free(inherited);
+                        path_date_set_changed(map, new_path, commit_date);
+                        if (line[0] == 'R') path_date_set_changed(map, old_path, commit_date);
+                    }
+                } else {
+                    path_date_set_changed(map, path, commit_date);
+                }
+            }
+        }
+
+        if (!nl) break;
+        line = nl + 1;
+    }
+
+    free(out);
 }
 
 static char* html_escape(const char* s) {
@@ -791,6 +876,9 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
         return false;
     }
 
+    PathDateMap path_dates;
+    path_dates_load(&path_dates);
+
     Page* pages = xmalloc(rels.count * sizeof(Page));
     memset(pages, 0, rels.count * sizeof(Page));
     size_t root = (size_t)-1;
@@ -821,8 +909,9 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
 
         char rel_in_repo[PATH_MAX];
         snprintf(rel_in_repo, sizeof(rel_in_repo), "public/%s", p->rel);
-        p->last_changed_iso = get_last_edit_iso(rel_in_repo);
-        p->created_iso = get_created_iso(rel_in_repo);
+        const PathDateEntry* dates = path_date_find(&path_dates, rel_in_repo);
+        p->created_iso = xstrdup(dates && dates->created ? dates->created : "1970-01-01T00:00:00");
+        p->last_changed_iso = xstrdup(dates && dates->changed ? dates->changed : "1970-01-01T00:00:00");
 
         p->html = render_markdown_html(p->body);
         p->title = extract_title_from_html(p->html);
@@ -850,6 +939,8 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
         }
         p->out_file = path_join2(p->out_dir, "index.html");
     }
+
+    path_dates_free(&path_dates);
 
     for (size_t i = 0; i < rels.count; i++) {
         char* html = rewrite_note_links(pages[i].html, pages[i].rel, pages, rels.count);
