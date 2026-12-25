@@ -17,12 +17,16 @@
       </div>
     </header>
     <article class="entry-content markdown-body">{{content}}</article>
-    {% if children_count %}<ul class="entry-list">{% for entry in children %}
-      <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
-    </ul>{% end %}
+    {% if children_count %}
+    <section class="child-node-pages">
+      <h3>Children</h3>
+      <ul class="entry-list">{% for entry in children %}
+        <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
+      </ul>
+    </section>{% end %}
     {% if neighbor_node_indices_count %}
     <section class="neighbor-node-pages">
-      <h3>Adjacent nodes</h3>
+      <h3>Neighbors</h3>
       <ul class="entry-list">{% for entry in neighbor_node_indices %}
         <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
       </ul>

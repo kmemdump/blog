@@ -29,8 +29,8 @@
 - Every page uses the same `templates/page.html`: page title from the first
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a back
-  link to the parent when present, and a list of child pages sorted by created
-  date descending then title. A separate "Adjacent nodes" list links to the
+  link to the parent when present, a "Children" list of child pages sorted by
+  created date descending then title, and a "Neighbors" list linking to the
   pages named in this page's `neighbors` frontmatter array. Lists use the old
   index-page `.entry-list` markup. Shared `templates/navbar.html` is injected
   as `{{navbar}}`.
