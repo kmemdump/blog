@@ -1,14 +1,14 @@
 ## Worktrees
 
 - Create every new worktree under `~/Repos/.worktrees/`, e.g.
-  `git worktree add ~/Repos/.worktrees/blog-<name> -b <branch> main`.
+  `git worktree add ~/Repos/.worktrees/public-knowledge-graph--<name> -b <branch> main`.
   Do not create worktrees as siblings of the main checkout.
 - Copy the gitignored `.env` file from the main checkout into every new
-  worktree (`cp ~/Repos/blog/.env ~/Repos/.worktrees/blog-<name>/.env`) so
-  `make site`/`make serve` can pick up `BLOG_DOMAIN`; it is not tracked, so a
+  worktree (`cp ~/Repos/public-knowledge-graph/.env ~/Repos/.worktrees/public-knowledge-graph--<name>/.env`) so
+  `make site`/`make serve` can pick up `DOMAIN`; it is not tracked, so a
   fresh worktree will not have it.
 
-## Progress (blog-v2)
+## Progress
 
 - 2026-12-24: Blog content now comes from the `public/` directory of the `notes`
   submodule (submodule commit `ad1024e`, including `public/concepts/`). The submodule uses sparse checkout
@@ -37,11 +37,11 @@
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - `assets/` is copied to `build/dist/assets/` (`robots.txt` gets the configured
-  `BLOG_DOMAIN`); `sitemap.xml` includes every generated page. `build/` is
+  `DOMAIN`); `sitemap.xml` includes every generated page. `build/` is
   gitignored and generated files are not committed.
 - `Makefile` targets: `dependencies` (submodule update + sparse checkout),
   `nob`, `build`, `site` (builds and regenerates `build/dist`), `serve` (`site`
   + `wrangler pages dev build/dist --live-reload`), `deploy` (`wrangler pages
-  deploy build/dist --project-name blog`), `clean`. Wrangler live-reloads
+  deploy build/dist --project-name public-knowledge-graph`), `clean`. Wrangler live-reloads
   browser pages when `build/dist` changes; it does not rerun `make site` on
   source edits.

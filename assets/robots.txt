@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://blog.kmemdump.com/sitemap.xml
+Sitemap: https://{{DOMAIN}}/sitemap.xml
 
 # Block AI/LLM crawlers from training on site data
 User-agent: GPTBot

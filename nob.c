@@ -10,7 +10,7 @@ int main(int argc, char* argv[]) {
 
     if (!nob_mkdir_if_not_exists(BUILD_FOLDER)) return 1;
 
-    const char* output = BUILD_FOLDER "blog-builder";
+    const char* output = BUILD_FOLDER "static-site-builder";
     const char* inputs[] = {
         SRC_FOLDER "main.c",   SRC_FOLDER "tinytemplate.c", SRC_FOLDER "tinytemplate.h", SRC_FOLDER "md4c.c",
         SRC_FOLDER "md4c.h",   SRC_FOLDER "md4c-html.c",    SRC_FOLDER "md4c-html.h",    SRC_FOLDER "entity.c",
@@ -26,7 +26,7 @@ int main(int argc, char* argv[]) {
     nob_cmd_append(&cmd, "cc", "-std=c99", "-Wall", "-Wextra", "-o", output, SRC_FOLDER "main.c",
                    SRC_FOLDER "tinytemplate.c", SRC_FOLDER "md4c.c", SRC_FOLDER "md4c-html.c", SRC_FOLDER "entity.c");
 #else
-    nob_cmd_append(&cmd, "cl", "-I.", "-std=c99", "/Fe:" BUILD_FOLDER "blog-builder", SRC_FOLDER "main.c",
+    nob_cmd_append(&cmd, "cl", "-I.", "-std=c99", "/Fe:" BUILD_FOLDER "static-site-builder", SRC_FOLDER "main.c",
                    SRC_FOLDER "tinytemplate.c", SRC_FOLDER "md4c.c", SRC_FOLDER "md4c-html.c", SRC_FOLDER "entity.c");
 #endif
 
