@@ -11,7 +11,7 @@
 ## Progress (blog-v2)
 
 - 2026-12-24: Blog content now comes from the `public/` directory of the `notes`
-  submodule (submodule commit `6f29596`, including `public/concepts/`). The submodule uses sparse checkout
+  submodule (submodule commit `ad1024e`, including `public/concepts/`). The submodule uses sparse checkout
   limited to `/public/` via `git -C notes sparse-checkout set --no-cone
   '/public/'`; the `Makefile` `dependencies` target updates the submodule and
   applies that sparse checkout.
@@ -30,8 +30,8 @@
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a back
   link to the parent when present, and a list of child pages sorted by created
-  date descending then title. A separate "Adjacent nodes" list links to other
-  nodes whose `neighbors` contain this node's `self` value. Lists use the old
+  date descending then title. A separate "Adjacent nodes" list links to the
+  pages named in this page's `neighbors` frontmatter array. Lists use the old
   index-page `.entry-list` markup. Shared `templates/navbar.html` is injected
   as `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
