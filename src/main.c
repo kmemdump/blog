@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #define XML_H_IMPLEMENTATION
+#include "graph.h"
 #include "md4c-html.h"
 #include "tinytemplate.h"
 #include "xml.h"
@@ -24,37 +25,6 @@
 #define ROBOTS_FILE "robots.txt"
 #define OUT_DIR "build/dist"
 #define TEMPLATES_DIR "templates"
-
-typedef struct {
-    char* rel;               // source path relative to notes/public
-    char* self;              // frontmatter self (node name), or filename stem
-    char* parent_node;       // frontmatter parent (self name of the parent node)
-    char* title;             // inner HTML of the first <h1>
-    char* content;           // raw markdown file
-    char* body;              // content with YAML frontmatter stripped
-    char* html;              // rendered markdown
-    char* last_changed_iso;  // published: last git edit
-    char* created_iso;       // created: first git commit of the file
-    char* out_dir;
-    char* out_file;
-    char* url;
-    int parent_node_index;  // index into pages, -1 for root
-    size_t* children;       // indices into pages
-    size_t children_count;
-    size_t children_cap;
-    char** neighbors;  // normalized frontmatter neighbor node names
-    size_t neighbors_count;
-    size_t neighbors_cap;
-    size_t* neighbor_node_indices;  // node indices named in frontmatter neighbors
-    size_t neighbor_node_indices_count;
-    size_t neighbor_node_indices_cap;
-} Page;
-
-typedef struct {
-    char** items;
-    size_t count;
-    size_t cap;
-} StrList;
 
 static void die(const char* msg) {
     perror(msg);
@@ -83,37 +53,6 @@ static bool ends_with(const char* s, const char* suf) {
     size_t ls = strlen(s), lsu = strlen(suf);
     if (lsu > ls) return false;
     return strcmp(s + ls - lsu, suf) == 0;
-}
-
-static void strlist_init(StrList* l) {
-    l->items = NULL;
-    l->count = 0;
-    l->cap = 0;
-}
-
-static bool strlist_contains(const StrList* l, const char* s) {
-    for (size_t i = 0; i < l->count; i++)
-        if (strcmp(l->items[i], s) == 0) return true;
-    return false;
-}
-
-static void strlist_add_unique(StrList* l, const char* s) {
-    if (strlist_contains(l, s)) return;
-    if (l->count == l->cap) {
-        l->cap = l->cap ? l->cap * 2 : 32;
-        l->items = xrealloc(l->items, l->cap * sizeof(char*));
-    }
-    l->items[l->count++] = xstrdup(s);
-}
-
-static int cmp_strptr(const void* a, const void* b) {
-    const char* sa = *(const char* const*)a;
-    const char* sb = *(const char* const*)b;
-    return strcmp(sa, sb);
-}
-
-static void strlist_sort(StrList* l) {
-    if (l->count > 1) qsort(l->items, l->count, sizeof(char*), cmp_strptr);
 }
 
 static bool mkdir_p(const char* path) {
@@ -561,180 +500,6 @@ static char* extract_title_from_html(const char* html) {
     return title;
 }
 
-static bool line_is_delim(const char* line, size_t len, char c) {
-    while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ' || line[len - 1] == '\t')) len--;
-    return len == 3 && line[0] == c && line[1] == c && line[2] == c;
-}
-
-static char* copy_trimmed(const char* start, const char* end) {
-    while (start < end && (*start == ' ' || *start == '\t')) start++;
-    while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
-    if (end - start >= 2 && ((start[0] == '"' && end[-1] == '"') || (start[0] == '\'' && end[-1] == '\''))) {
-        start++;
-        end--;
-    }
-    size_t len = (size_t)(end - start);
-    char* out = xmalloc(len + 1);
-    memcpy(out, start, len);
-    out[len] = '\0';
-    return out;
-}
-
-static void page_add_neighbor(Page* p, char* neighbor) {
-    if (p->neighbors_count == p->neighbors_cap) {
-        p->neighbors_cap = p->neighbors_cap ? p->neighbors_cap * 2 : 8;
-        p->neighbors = xrealloc(p->neighbors, p->neighbors_cap * sizeof(char*));
-    }
-    p->neighbors[p->neighbors_count++] = neighbor;
-}
-
-// Parses a comma-separated neighbors list such as [foo, bar, baz].
-static void parse_neighbors(Page* p, const char* start, const char* end) {
-    while (start < end) {
-        while (start < end && (*start == ' ' || *start == '\t' || *start == '[' || *start == ',')) start++;
-        const char* neighbor_start = start;
-        while (start < end && *start != ',' && *start != ']') start++;
-        const char* neighbor_end = start;
-        while (neighbor_end > neighbor_start &&
-               (neighbor_end[-1] == ' ' || neighbor_end[-1] == '\t' || neighbor_end[-1] == '\r'))
-            neighbor_end--;
-        if (neighbor_end > neighbor_start) page_add_neighbor(p, copy_trimmed(neighbor_start, neighbor_end));
-        if (start < end) start++;
-    }
-}
-
-// Parses minimal YAML frontmatter for self/parent/neighbors and points body after
-// the closing delimiter so frontmatter is not rendered as Markdown.
-static void parse_frontmatter(Page* p) {
-    p->body = p->content;
-    const char* s = p->content;
-    const char* nl = strchr(s, '\n');
-    if (!nl || !line_is_delim(s, (size_t)(nl - s), '-')) return;
-
-    const char* close_line = NULL;
-    const char* after_close = NULL;
-    const char* pos = nl + 1;
-    while (*pos) {
-        const char* end = strchr(pos, '\n');
-        const char* line_end = end ? end : pos + strlen(pos);
-        if (line_is_delim(pos, (size_t)(line_end - pos), '-') || line_is_delim(pos, (size_t)(line_end - pos), '.')) {
-            close_line = pos;
-            after_close = end ? end + 1 : line_end;
-            break;
-        }
-        if (!end) break;
-        pos = end + 1;
-    }
-    if (!close_line) return;
-
-    const char* line = nl + 1;
-    while (line < close_line) {
-        const char* end = strchr(line, '\n');
-        if (!end || end > close_line) end = close_line;
-        size_t len = (size_t)(end - line);
-        if (len >= 5 && memcmp(line, "self:", 5) == 0) {
-            free(p->self);
-            p->self = copy_trimmed(line + 5, end);
-        } else if (len >= 7 && memcmp(line, "parent:", 7) == 0) {
-            free(p->parent_node);
-            p->parent_node = copy_trimmed(line + 7, end);
-        } else if (len >= 10 && memcmp(line, "neighbors:", 10) == 0) {
-            parse_neighbors(p, line + 10, end);
-        }
-        line = (end < close_line && *end == '\n') ? end + 1 : close_line;
-    }
-    p->body = (char*)after_close;
-}
-
-static char* stem_from_rel(const char* rel) {
-    const char* base = strrchr(rel, '/');
-    base = base ? base + 1 : rel;
-    size_t len = strlen(base);
-    if (ends_with(base, ".md")) len -= 3;
-    char* out = xmalloc(len + 1);
-    memcpy(out, base, len);
-    out[len] = '\0';
-    return out;
-}
-
-static char* derive_parent_node(const char* rel) {
-    const char* slash = strrchr(rel, '/');
-    if (!slash) return xstrdup("root");
-    const char* dir_end = slash;
-    const char* dir_start = dir_end;
-    while (dir_start > rel && dir_start[-1] != '/') dir_start--;
-    size_t len = (size_t)(dir_end - dir_start);
-    char* out = xmalloc(len + 1);
-    memcpy(out, dir_start, len);
-    out[len] = '\0';
-    return out;
-}
-
-static bool collect_markdown_files(const char* fs_dir, const char* rel_dir, StrList* out) {
-    DIR* dir = opendir(fs_dir);
-    if (!dir) {
-        fprintf(stderr, "Failed to open %s: %s\n", fs_dir, strerror(errno));
-        return false;
-    }
-    bool ok = true;
-    struct dirent* de;
-    while (ok && (de = readdir(dir)) != NULL) {
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
-        if (de->d_name[0] == '.' || de->d_name[0] == '_') continue;
-        char* fs_path = path_join2(fs_dir, de->d_name);
-        char* rel_path = rel_dir[0] ? path_join2(rel_dir, de->d_name) : xstrdup(de->d_name);
-        struct stat st;
-        if (stat(fs_path, &st) != 0) {
-            fprintf(stderr, "Failed to stat %s: %s\n", fs_path, strerror(errno));
-            ok = false;
-        } else if (S_ISDIR(st.st_mode)) {
-            ok = collect_markdown_files(fs_path, rel_path, out);
-        } else if (S_ISREG(st.st_mode) && ends_with(de->d_name, ".md")) {
-            strlist_add_unique(out, rel_path);
-        }
-        free(fs_path);
-        free(rel_path);
-    }
-    closedir(dir);
-    return ok;
-}
-
-static void page_add_child(Page* p, size_t child_index) {
-    if (p->children_count == p->children_cap) {
-        p->children_cap = p->children_cap ? p->children_cap * 2 : 8;
-        p->children = xrealloc(p->children, p->children_cap * sizeof(size_t));
-    }
-    p->children[p->children_count++] = child_index;
-}
-
-static void page_add_neighbor_node_indices(Page* p, size_t neighbor_node_index) {
-    for (size_t i = 0; i < p->neighbor_node_indices_count; i++) {
-        if (p->neighbor_node_indices[i] == neighbor_node_index) return;
-    }
-    if (p->neighbor_node_indices_count == p->neighbor_node_indices_cap) {
-        p->neighbor_node_indices_cap = p->neighbor_node_indices_cap ? p->neighbor_node_indices_cap * 2 : 8;
-        p->neighbor_node_indices = xrealloc(p->neighbor_node_indices, p->neighbor_node_indices_cap * sizeof(size_t));
-    }
-    p->neighbor_node_indices[p->neighbor_node_indices_count++] = neighbor_node_index;
-}
-
-static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
-    for (size_t i = 1; i < count; i++) {
-        size_t key = refs[i];
-        size_t j = i;
-        while (j > 0) {
-            Page* a = &pages[refs[j - 1]];
-            Page* b = &pages[key];
-            int c = strcmp(b->created_iso, a->created_iso);  // desc by date
-            if (c == 0) c = strcmp(a->title, b->title);
-            if (c <= 0) break;
-            refs[j] = refs[j - 1];
-            j--;
-        }
-        refs[j] = key;
-    }
-}
-
 // Resolves a relative path against the directory containing current_rel,
 // returning a normalized path relative to PUBLIC_DIR. Returns false if the
 // target escapes PUBLIC_DIR or does not fit in out.
@@ -865,47 +630,15 @@ static char* rewrite_note_links(const char* html, const char* current_rel, const
     return b.data;
 }
 
-static bool load_pages(Page** out_pages, size_t* out_n) {
-    StrList rels;
-    strlist_init(&rels);
-    if (!collect_markdown_files(PUBLIC_DIR, "", &rels)) return false;
-    strlist_sort(&rels);
-
-    if (rels.count == 0) {
-        fprintf(stderr, "No markdown files found in %s\n", PUBLIC_DIR);
-        return false;
-    }
+static bool load_pages(Graph* graph) {
+    if (!graph_load(graph, PUBLIC_DIR)) return false;
 
     PathDateMap path_dates;
     path_dates_load(&path_dates);
 
-    Page* pages = xmalloc(rels.count * sizeof(Page));
-    memset(pages, 0, rels.count * sizeof(Page));
     size_t root = (size_t)-1;
-
-    for (size_t i = 0; i < rels.count; i++) {
-        Page* p = &pages[i];
-        p->rel = xstrdup(rels.items[i]);
-        p->parent_node_index = -1;
-
-        char* fullpath = path_join2(PUBLIC_DIR, p->rel);
-        p->content = read_file(fullpath);
-        if (!p->content) {
-            fprintf(stderr, "Failed to read %s: %s\n", fullpath, strerror(errno));
-            free(fullpath);
-            return false;
-        }
-        free(fullpath);
-
-        parse_frontmatter(p);
-        if (!p->self || !*p->self) {
-            free(p->self);
-            p->self = stem_from_rel(p->rel);
-        }
-        if (strcmp(p->rel, ROOT_SOURCE) != 0 && (!p->parent_node || !*p->parent_node)) {
-            free(p->parent_node);
-            p->parent_node = derive_parent_node(p->rel);
-        }
+    for (size_t i = 0; i < graph->count; i++) {
+        Page* p = &graph->pages[i];
 
         char rel_in_repo[PATH_MAX];
         snprintf(rel_in_repo, sizeof(rel_in_repo), "public/%s", p->rel);
@@ -942,68 +675,18 @@ static bool load_pages(Page** out_pages, size_t* out_n) {
 
     path_dates_free(&path_dates);
 
-    for (size_t i = 0; i < rels.count; i++) {
-        char* html = rewrite_note_links(pages[i].html, pages[i].rel, pages, rels.count);
-        free(pages[i].html);
-        pages[i].html = html;
-    }
-
     if (root == (size_t)-1) {
         fprintf(stderr, "Missing root page %s/%s\n", PUBLIC_DIR, ROOT_SOURCE);
         return false;
     }
 
-    for (size_t i = 0; i < rels.count; i++) {
-        for (size_t j = i + 1; j < rels.count; j++) {
-            if (strcmp(pages[i].self, pages[j].self) == 0) {
-                fprintf(stderr, "Duplicate node self '%s' in %s/%s and %s/%s\n", pages[i].self, PUBLIC_DIR,
-                        pages[i].rel, PUBLIC_DIR, pages[j].rel);
-                return false;
-            }
-        }
+    for (size_t i = 0; i < graph->count; i++) {
+        char* html = rewrite_note_links(graph->pages[i].html, graph->pages[i].rel, graph->pages, graph->count);
+        free(graph->pages[i].html);
+        graph->pages[i].html = html;
     }
 
-    for (size_t i = 0; i < rels.count; i++) {
-        if (i == root) continue;
-        Page* node = &pages[i];
-        size_t parent_node_index = (size_t)-1;
-        for (size_t j = 0; j < rels.count; j++) {
-            if (j != i && strcmp(pages[j].self, node->parent_node) == 0) {
-                parent_node_index = j;
-                break;
-            }
-        }
-        if (parent_node_index == (size_t)-1) {
-            fprintf(stderr, "Node %s/%s references missing parent '%s'\n", PUBLIC_DIR, node->rel, node->parent_node);
-            return false;
-        }
-        node->parent_node_index = (int)parent_node_index;
-        page_add_child(&pages[parent_node_index], i);
-    }
-
-    for (size_t i = 0; i < rels.count; i++) {
-        sort_page_refs(pages, pages[i].children, pages[i].children_count);
-    }
-
-    // A node's adjacent nodes are the pages named in its frontmatter neighbors.
-    for (size_t i = 0; i < rels.count; i++) {
-        Page* node = &pages[i];
-        for (size_t k = 0; k < node->neighbors_count; k++) {
-            for (size_t j = 0; j < rels.count; j++) {
-                if (j != i && strcmp(pages[j].self, node->neighbors[k]) == 0) {
-                    page_add_neighbor_node_indices(node, j);
-                    break;
-                }
-            }
-        }
-        sort_page_refs(pages, node->neighbor_node_indices, node->neighbor_node_indices_count);
-    }
-
-    for (size_t i = 0; i < rels.count; i++) free(rels.items[i]);
-    free(rels.items);
-
-    *out_pages = pages;
-    *out_n = rels.count;
+    graph_sort_children(graph);
     return true;
 }
 
@@ -1072,6 +755,7 @@ typedef struct {
     char* url;
     char* title;
     char* date;
+    int has_url;
 } PageItem;
 
 typedef struct {
@@ -1081,16 +765,24 @@ typedef struct {
 } PageItemList;
 
 typedef struct {
+    char* name;
+    PageItemList entries;
+} FrontmatterFieldView;
+
+typedef struct {
+    FrontmatterFieldView* items;
+    size_t count;
+    size_t next;
+} FrontmatterFieldList;
+
+typedef struct {
     char* navbar;  // pre-rendered HTML (not escaped)
     char* title;   // extracted from rendered markdown HTML
     char* created;
     char* published;
     char* content;  // pre-rendered HTML (not escaped)
-    char* back_url;
-    char* back_parent_title;
-    int has_parent;
+    FrontmatterFieldList frontmatter_fields;
     PageItemList children;
-    PageItemList neighbor_node_indices;
 } PageView;
 
 static bool page_item_get(void* data, const char* key, size_t len, tinytemplate_value_t* value) {
@@ -1101,22 +793,43 @@ static bool page_item_get(void* data, const char* key, size_t len, tinytemplate_
         set_cstring(value, item->title);
     else if (key_is(key, len, "date"))
         set_cstring(value, item->date);
+    else if (key_is(key, len, "has_url"))
+        tinytemplate_set_int(value, item->has_url);
     else
         return false;
     return true;
 }
 
-static bool page_view_next_child(void* data, tinytemplate_value_t* value) {
-    PageView* v = data;
-    if (v->children.next >= v->children.count) return false;
-    tinytemplate_set_dict(value, &v->children.items[v->children.next++], page_item_get);
+static bool page_item_list_next(void* data, tinytemplate_value_t* value) {
+    PageItemList* list = data;
+    if (list->next >= list->count) return false;
+    tinytemplate_set_dict(value, &list->items[list->next++], page_item_get);
     return true;
 }
 
-static bool page_view_next_neighbor_node_indices(void* data, tinytemplate_value_t* value) {
+static bool page_view_next_child(void* data, tinytemplate_value_t* value) {
     PageView* v = data;
-    if (v->neighbor_node_indices.next >= v->neighbor_node_indices.count) return false;
-    tinytemplate_set_dict(value, &v->neighbor_node_indices.items[v->neighbor_node_indices.next++], page_item_get);
+    return page_item_list_next(&v->children, value);
+}
+
+static bool frontmatter_field_get(void* data, const char* key, size_t len, tinytemplate_value_t* value) {
+    FrontmatterFieldView* field = data;
+    if (key_is(key, len, "name"))
+        set_cstring(value, field->name);
+    else if (key_is(key, len, "entries_count"))
+        tinytemplate_set_int(value, (int)field->entries.count);
+    else if (key_is(key, len, "entries")) {
+        field->entries.next = 0;
+        tinytemplate_set_array(value, &field->entries, page_item_list_next);
+    } else
+        return false;
+    return true;
+}
+
+static bool page_view_next_frontmatter_field(void* data, tinytemplate_value_t* value) {
+    PageView* v = data;
+    if (v->frontmatter_fields.next >= v->frontmatter_fields.count) return false;
+    tinytemplate_set_dict(value, &v->frontmatter_fields.items[v->frontmatter_fields.next++], frontmatter_field_get);
     return true;
 }
 
@@ -1132,22 +845,16 @@ static bool page_view_get(void* userp, const char* key, size_t len, tinytemplate
         set_cstring(value, v->published);
     else if (key_is(key, len, "content"))
         set_cstring(value, v->content);
-    else if (key_is(key, len, "back_url"))
-        set_cstring(value, v->back_url);
-    else if (key_is(key, len, "back_parent_title"))
-        set_cstring(value, v->back_parent_title);
-    else if (key_is(key, len, "has_parent"))
-        tinytemplate_set_int(value, v->has_parent);
     else if (key_is(key, len, "children_count"))
         tinytemplate_set_int(value, (int)v->children.count);
     else if (key_is(key, len, "children")) {
         v->children.next = 0;
         tinytemplate_set_array(value, v, page_view_next_child);
-    } else if (key_is(key, len, "neighbor_node_indices_count"))
-        tinytemplate_set_int(value, (int)v->neighbor_node_indices.count);
-    else if (key_is(key, len, "neighbor_node_indices")) {
-        v->neighbor_node_indices.next = 0;
-        tinytemplate_set_array(value, v, page_view_next_neighbor_node_indices);
+    } else if (key_is(key, len, "frontmatter_fields_count"))
+        tinytemplate_set_int(value, (int)v->frontmatter_fields.count);
+    else if (key_is(key, len, "frontmatter_fields")) {
+        v->frontmatter_fields.next = 0;
+        tinytemplate_set_array(value, v, page_view_next_frontmatter_field);
     } else
         return false;
     return true;
@@ -1160,8 +867,45 @@ static PageItem* build_page_items(const Page* pages, const size_t* refs, size_t 
         items[i].url = html_escape(page->url);
         items[i].title = xstrdup(page->title);
         items[i].date = html_escape(page->created_iso);
+        items[i].has_url = 1;
     }
     return items;
+}
+
+static PageItem* build_frontmatter_items(const Page* pages, size_t n, const FrontmatterField* field) {
+    PageItem* items = xmalloc((field->values_count ? field->values_count : 1) * sizeof(PageItem));
+    for (size_t i = 0; i < field->values_count; i++) {
+        const Page* target = graph_find_page_by_id(pages, n, field->values[i]);
+        if (target) {
+            items[i].url = html_escape(target->url);
+            items[i].title = xstrdup(target->title);
+            items[i].date = html_escape(target->created_iso);
+            items[i].has_url = 1;
+        } else {
+            items[i].url = xstrdup("");
+            items[i].title = html_escape(field->values[i]);
+            items[i].date = xstrdup("");
+            items[i].has_url = 0;
+        }
+    }
+    return items;
+}
+
+static FrontmatterFieldView* build_frontmatter_fields(const Page* pages, size_t n, const Page* p, size_t* out_count) {
+    FrontmatterFieldView* fields = xmalloc((p->fields_count ? p->fields_count : 1) * sizeof(FrontmatterFieldView));
+    size_t count = 0;
+    for (size_t i = 0; i < p->fields_count; i++) {
+        if (p->fields[i].values_count == 0) continue;
+        char* name = xstrdup(p->fields[i].name);
+        if (name[0]) name[0] = (char)toupper((unsigned char)name[0]);
+        fields[count].name = name;
+        fields[count].entries.items = build_frontmatter_items(pages, n, &p->fields[i]);
+        fields[count].entries.count = p->fields[i].values_count;
+        fields[count].entries.next = 0;
+        count++;
+    }
+    *out_count = count;
+    return fields;
 }
 
 static void free_page_items(PageItem* items, size_t count) {
@@ -1173,7 +917,15 @@ static void free_page_items(PageItem* items, size_t count) {
     free(items);
 }
 
-static bool render_page(const Template* t, const Page* pages, const Page* p, const char* navbar) {
+static void free_frontmatter_fields(FrontmatterFieldView* fields, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        free(fields[i].name);
+        free_page_items(fields[i].entries.items, fields[i].entries.count);
+    }
+    free(fields);
+}
+
+static bool render_page(const Template* t, const Page* pages, size_t n, const Page* p, const char* navbar) {
     if (!mkdir_p(p->out_dir)) {
         fprintf(stderr, "Failed to create dir %s\n", p->out_dir);
         return false;
@@ -1193,40 +945,35 @@ static bool render_page(const Template* t, const Page* pages, const Page* p, con
         if (!copied) return false;
     }
 
+    size_t frontmatter_fields_count = 0;
+    FrontmatterFieldView* frontmatter_fields =
+        build_frontmatter_fields(pages, n, p, &frontmatter_fields_count);
     PageView v = {
         .navbar = xstrdup(navbar),
         .title = xstrdup(p->title),
         .created = html_escape(p->created_iso),
         .published = html_escape(p->last_changed_iso),
         .content = p->html,
-        .back_url = html_escape(p->parent_node_index >= 0 ? pages[p->parent_node_index].url : ""),
-        .back_parent_title = xstrdup(p->parent_node_index >= 0 ? pages[p->parent_node_index].title : ""),
-        .has_parent = p->parent_node_index >= 0 ? 1 : 0,
+        .frontmatter_fields = {.items = frontmatter_fields, .count = frontmatter_fields_count, .next = 0},
         .children = {.items = build_page_items(pages, p->children, p->children_count),
                      .count = p->children_count,
                      .next = 0},
-        .neighbor_node_indices = {.items =
-                                      build_page_items(pages, p->neighbor_node_indices, p->neighbor_node_indices_count),
-                                  .count = p->neighbor_node_indices_count,
-                                  .next = 0},
     };
 
     bool ok = template_render(t, p->out_file, page_view_get, &v);
 
+    free_frontmatter_fields(v.frontmatter_fields.items, v.frontmatter_fields.count);
     free_page_items(v.children.items, v.children.count);
-    free_page_items(v.neighbor_node_indices.items, v.neighbor_node_indices.count);
     free(v.navbar);
     free(v.title);
     free(v.created);
     free(v.published);
-    free(v.back_url);
-    free(v.back_parent_title);
     return ok;
 }
 
 static bool render_pages(const Template* t, Page* pages, size_t n, const char* navbar) {
     for (size_t i = 0; i < n; i++) {
-        if (!render_page(t, pages, &pages[i], navbar)) return false;
+        if (!render_page(t, pages, n, &pages[i], navbar)) return false;
     }
     return true;
 }
@@ -1275,28 +1022,33 @@ int main(void) {
         return 1;
     }
 
-    Page* pages = NULL;
-    size_t n = 0;
-    if (!load_pages(&pages, &n)) return 1;
+    Graph graph;
+    if (!load_pages(&graph)) return 1;
+    Page* pages = graph.pages;
+    size_t n = graph.count;
 
     char* site_url = get_site_url();
     if (!copy_assets(site_url)) {
         fprintf(stderr, "Failed to copy %s to %s\n", ASSETS_DIR, OUT_DIR "/" ASSETS_DIR);
         free(site_url);
+        graph_free(&graph);
         return 1;
     }
     if (!render_pages(&page_tmpl, pages, n, navbar)) {
         free(site_url);
+        graph_free(&graph);
         return 1;
     }
     if (!write_sitemap(OUT_DIR "/sitemap.xml", site_url, pages, n)) {
         fprintf(stderr, "Failed to write %s/sitemap.xml\n", OUT_DIR);
         free(site_url);
+        graph_free(&graph);
         return 1;
     }
 
     printf("Generated %zu pages and sitemap.xml in %s\n", n, OUT_DIR);
     free(navbar);
     free(site_url);
+    graph_free(&graph);
     return 0;
 }

@@ -202,18 +202,12 @@ a {
     border-top: 1px solid var(--border);
 }
 
-.back {
-    display: inline-block;
-    margin-bottom: 0.5rem;
-    text-decoration: none;
-}
-
 .entry-raw {
     white-space: pre-wrap;
 }
 
 .child-node-pages h3,
-.neighbor-node-pages h3 {
+.frontmatter-field h3 {
     font-size: 1rem;
     color: #888;
 }

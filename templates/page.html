@@ -9,26 +9,23 @@
 <body>
 {{navbar}}
   <main class="page">
-    {% if has_parent %}<a class="back" href="{{back_url}}">&larr; {{back_parent_title}}</a>{% end %}
     <header class="entry-header">
       <div class="meta">
         <div class="created">Created: <time datetime="{{created}}">{{created}}</time></div>
         <div class="published">Published: <time datetime="{{published}}">{{published}}</time></div>
       </div>
     </header>
-    <article class="entry-content markdown-body">{{content}}</article>
-    {% if children_count %}
+    <article class="entry-content markdown-body">{{content}}</article>{% if children_count %}
     <section class="child-node-pages">
       <h3>Children</h3>
       <ul class="entry-list">{% for entry in children %}
         <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
       </ul>
-    </section>{% end %}
-    {% if neighbor_node_indices_count %}
-    <section class="neighbor-node-pages">
-      <h3>Neighbors</h3>
-      <ul class="entry-list">{% for entry in neighbor_node_indices %}
-        <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
+    </section>{% end %}{% for field in frontmatter_fields %}
+    <section class="frontmatter-field">
+      <h3>{{field.name}}</h3>
+      <ul class="entry-list">{% for entry in field.entries %}
+        <li>{% if entry.has_url %}<a href="{{entry.url}}">{{entry.title}}</a>{% else %}{{entry.title}}{% end %}{% if entry.has_url %} <span class="date">{{entry.date}}</span>{% end %}</li>{% end %}
       </ul>
     </section>{% end %}
     <footer class="site-footer">
