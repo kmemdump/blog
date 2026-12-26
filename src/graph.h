@@ -45,5 +45,6 @@ void graph_free(Graph* graph);
 const Page* graph_find_page_by_id(const Page* pages, size_t n, const char* id);
 const FrontmatterField* page_find_field(const Page* page, const char* name);
 void graph_sort_children(Graph* graph);
+char* graph_to_json(const Graph* graph);
 
 #endif

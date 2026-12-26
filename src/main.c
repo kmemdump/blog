@@ -1013,9 +1013,31 @@ static bool write_sitemap(const char* out_path, const char* site_url, Page* page
     return ok;
 }
 
+static bool write_graph_data(const Graph* graph) {
+    char* json = graph_to_json(graph);
+    if (!json) return false;
+    bool ok = write_file(OUT_DIR "/assets/graph.json", json);
+    if (!ok) fprintf(stderr, "Failed to write %s/assets/graph.json\n", OUT_DIR);
+    free(json);
+    return ok;
+}
+
+static bool render_graph_page(const Template* t, const char* navbar) {
+    if (!mkdir_p(OUT_DIR "/visualizer")) {
+        fprintf(stderr, "Failed to create dir %s/visualizer\n", OUT_DIR);
+        return false;
+    }
+    PageView v = {.navbar = xstrdup(navbar)};
+    bool ok = template_render(t, OUT_DIR "/visualizer/index.html", page_view_get, &v);
+    free(v.navbar);
+    return ok;
+}
+
 int main(void) {
     Template page_tmpl;
     if (!template_load(&page_tmpl, TEMPLATES_DIR "/page.html")) return 1;
+    Template graph_tmpl;
+    if (!template_load(&graph_tmpl, TEMPLATES_DIR "/graph.html")) return 1;
     char* navbar = read_file(TEMPLATES_DIR "/navbar.html");
     if (!navbar) {
         fprintf(stderr, "Failed to read template %s\n", TEMPLATES_DIR "/navbar.html");
@@ -1034,7 +1056,17 @@ int main(void) {
         graph_free(&graph);
         return 1;
     }
+    if (!write_graph_data(&graph)) {
+        free(site_url);
+        graph_free(&graph);
+        return 1;
+    }
     if (!render_pages(&page_tmpl, pages, n, navbar)) {
+        free(site_url);
+        graph_free(&graph);
+        return 1;
+    }
+    if (!render_graph_page(&graph_tmpl, navbar)) {
         free(site_url);
         graph_free(&graph);
         return 1;

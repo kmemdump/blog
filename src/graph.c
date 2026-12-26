@@ -309,6 +309,162 @@ void graph_sort_children(Graph* graph) {
     }
 }
 
+typedef struct {
+    char* data;
+    size_t len;
+    size_t cap;
+} JsonBuf;
+
+static void json_buf_append_n(JsonBuf* b, const char* s, size_t n) {
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 1024;
+        while (b->len + n + 1 > cap) cap *= 2;
+        b->data = xrealloc(b->data, cap);
+        b->cap = cap;
+    }
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+}
+
+static void json_buf_append(JsonBuf* b, const char* s) { json_buf_append_n(b, s, strlen(s)); }
+
+static void json_append_string(JsonBuf* b, const char* s) {
+    json_buf_append_n(b, "\"", 1);
+    if (s) {
+        for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+            char esc[8];
+            switch (*p) {
+                case '"':
+                    json_buf_append(b, "\\\"");
+                    break;
+                case '\\':
+                    json_buf_append(b, "\\\\");
+                    break;
+                case '\b':
+                    json_buf_append(b, "\\b");
+                    break;
+                case '\f':
+                    json_buf_append(b, "\\f");
+                    break;
+                case '\n':
+                    json_buf_append(b, "\\n");
+                    break;
+                case '\r':
+                    json_buf_append(b, "\\r");
+                    break;
+                case '\t':
+                    json_buf_append(b, "\\t");
+                    break;
+                default:
+                    if (*p < 0x20) {
+                        snprintf(esc, sizeof(esc), "\\u%04x", *p);
+                        json_buf_append(b, esc);
+                    } else {
+                        json_buf_append_n(b, (const char*)p, 1);
+                    }
+                    break;
+            }
+        }
+    }
+    json_buf_append_n(b, "\"", 1);
+}
+
+typedef struct {
+    size_t source;
+    size_t target;
+    const char* type;
+} JsonLink;
+
+static const char* page_group(const Page* page) {
+    const FrontmatterField* indexes = page_find_field(page, "indexes");
+    if (indexes && indexes->values_count > 0) return indexes->values[0];
+    return "root";
+}
+
+static bool json_link_exists(const JsonLink* links, size_t count, size_t source, size_t target, const char* type) {
+    for (size_t i = 0; i < count; i++) {
+        if (links[i].source == source && links[i].target == target && strcmp(links[i].type, type) == 0) return true;
+    }
+    return false;
+}
+
+char* graph_to_json(const Graph* graph) {
+    const Page* pages = graph->pages;
+    size_t n = graph->count;
+
+    JsonLink* links = NULL;
+    size_t link_count = 0;
+    size_t link_cap = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        const Page* page = &pages[i];
+        for (size_t f = 0; f < page->fields_count; f++) {
+            const FrontmatterField* field = &page->fields[f];
+            for (size_t v = 0; v < field->values_count; v++) {
+                const Page* target = graph_find_page_by_id(pages, n, field->values[v]);
+                if (!target) continue;
+                size_t j = (size_t)(target - pages);
+                if (i == j) continue;
+
+                // Semantic relation direction:
+                // - relations owned by a node point from that node to the value
+                // - references is the inverse facet relation (referencing -> referenced)
+                // - relatives is symmetric, normalized to a single unordered pair
+                size_t source = i;
+                size_t dest = j;
+                if (strcmp(field->name, "references") == 0) {
+                    source = j;
+                    dest = i;
+                } else if (strcmp(field->name, "relatives") == 0) {
+                    source = i < j ? i : j;
+                    dest = i < j ? j : i;
+                }
+
+                if (json_link_exists(links, link_count, source, dest, field->name)) continue;
+                if (link_count == link_cap) {
+                    link_cap = link_cap ? link_cap * 2 : 64;
+                    links = xrealloc(links, link_cap * sizeof(JsonLink));
+                }
+                links[link_count].source = source;
+                links[link_count].target = dest;
+                links[link_count].type = field->name;
+                link_count++;
+            }
+        }
+    }
+
+    JsonBuf b = {0};
+    json_buf_append(&b, "{\"nodes\":[");
+    for (size_t i = 0; i < n; i++) {
+        if (i > 0) json_buf_append(&b, ",");
+        json_buf_append(&b, "{\"id\":");
+        json_append_string(&b, pages[i].id);
+        json_buf_append(&b, ",\"title\":");
+        json_append_string(&b, pages[i].title);
+        json_buf_append(&b, ",\"url\":");
+        json_append_string(&b, pages[i].url);
+        json_buf_append(&b, ",\"group\":");
+        json_append_string(&b, page_group(&pages[i]));
+        json_buf_append(&b, "}");
+    }
+    json_buf_append(&b, "],\"links\":[");
+    for (size_t e = 0; e < link_count; e++) {
+        if (e > 0) json_buf_append(&b, ",");
+        json_buf_append(&b, "{\"source\":");
+        json_append_string(&b, pages[links[e].source].id);
+        json_buf_append(&b, ",\"target\":");
+        json_append_string(&b, pages[links[e].target].id);
+        json_buf_append(&b, ",\"type\":");
+        json_append_string(&b, links[e].type);
+        json_buf_append(&b, "}");
+    }
+    json_buf_append(&b, "]}");
+
+    free(links);
+    return b.data;
+}
+
 bool graph_load(Graph* graph, const char* public_dir) {
     graph->pages = NULL;
     graph->count = 0;
