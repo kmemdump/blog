@@ -21,8 +21,7 @@
     var matchedNodes = {};
     var matchedCount = 0;
     var rootNode = null;
-    var indexChildren = {};
-    var DOUBLE_TAP_MS = 400;
+    var legendIndexNodes = [];
 
     var EDGE_STYLES = {
         indexes: {
@@ -132,375 +131,15 @@
         }
     }
 
-    function uniqueGroups() {
-        var seen = {};
-        nodes.forEach(function(node) {
-            if (node.group) seen[node.group] = true;
-        });
-        return Object.keys(seen).sort();
-    }
-
-    var groupColorMap = {};
-    var nodeColorMap = {};
-    var indexColorMap = {};
-    var indexNodes = [];
-    var groupParents = {};
-    var groupChildren = {};
-    var groupDepths = {};
-    var TOP_COLORS_LIGHT = [
-        "#1d4ed8",
-        "#c2410c",
-        "#7e22ce",
-        "#15803d",
-        "#b91c1c",
-        "#0f766e",
-        "#a21caf",
-        "#a16207",
-        "#0e7490",
-        "#4338ca",
-        "#be185d",
-        "#4d7c0f",
-        "#0369a1"
-    ];
-    var TOP_COLORS_DARK = [
-        "#60a5fa",
-        "#fb923c",
-        "#c084fc",
-        "#4ade80",
-        "#f87171",
-        "#2dd4bf",
-        "#e879f9",
-        "#fbbf24",
-        "#22d3ee",
-        "#818cf8",
-        "#f472b6",
-        "#a3e635",
-        "#38bdf8"
-    ];
-    var ROOT_COLOR_LIGHT = "#7f1d1d";
-    var ROOT_COLOR_DARK = "#dc2626";
-
-    function buildGroupHierarchy() {
-        var groups = uniqueGroups();
-        var byNodeId = {};
-        nodes.forEach(function(node) {
-            byNodeId[node.id] = node;
-        });
-
-        groupParents = {};
-        groupChildren = {};
-        groupDepths = {};
-        groups.forEach(function(group) {
-            groupChildren[group] = [];
-        });
-
-        groups.forEach(function(group) {
-            var node = byNodeId[group];
-            if (!node) return;
-            var parent = null;
-            for (var i = 0; i < linkGroups.length; i++) {
-                var linkGroup = linkGroups[i];
-                if (linkGroup.source === node && linkGroup.types.indexOf("indexes") !== -1) {
-                    parent = linkGroup.target.id;
-                    break;
-                }
-            }
-            if (parent && parent !== group && groups.indexOf(parent) !== -1) {
-                groupParents[group] = parent;
-                groupChildren[parent].push(group);
-            }
-        });
-
-        Object.keys(groupChildren).forEach(function(group) {
-            groupChildren[group].sort();
-        });
-
-        function measureDepth(group, depth) {
-            if (groupDepths[group] !== undefined) return;
-            groupDepths[group] = depth;
-            groupChildren[group].forEach(function(child) {
-                measureDepth(child, depth + 1);
-            });
-        }
-
-        groups
-            .filter(function(group) {
-                return !groupParents[group];
-            })
-            .sort()
-            .forEach(function(group) {
-                measureDepth(group, 0);
-            });
-        groups.forEach(function(group) {
-            if (groupDepths[group] === undefined) groupDepths[group] = 0;
-        });
-    }
-
-    function hexToRgb(hex) {
-        var value = hex.charAt(0) === "#" ? hex.substring(1) : hex;
-        if (value.length === 3) {
-            value = value.charAt(0) + value.charAt(0) + value.charAt(1) + value.charAt(1) + value.charAt(2) + value.charAt(2);
-        }
-        return [parseInt(value.substring(0, 2), 16), parseInt(value.substring(2, 4), 16), parseInt(value.substring(4, 6), 16)];
-    }
-
-    function rgbToHsl(rgb) {
-        var r = rgb[0] / 255;
-        var g = rgb[1] / 255;
-        var b = rgb[2] / 255;
-        var max = Math.max(r, g, b);
-        var min = Math.min(r, g, b);
-        var h = 0;
-        var s = 0;
-        var l = (max + min) / 2;
-        if (max !== min) {
-            var d = max - min;
-            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-            if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-            else if (max === g) h = (b - r) / d + 2;
-            else h = (r - g) / d + 4;
-            h /= 6;
-        }
-        return { h: h * 360, s: s * 100, l: l * 100 };
-    }
-
-    function hslToHex(h, s, l) {
-        var hue = ((h % 360) + 360) % 360 / 360;
-        var sat = Math.max(0, Math.min(100, s)) / 100;
-        var light = Math.max(0, Math.min(100, l)) / 100;
-        var r;
-        var g;
-        var b;
-        if (sat === 0) {
-            r = g = b = light;
-        } else {
-            function hueToRgb(p, q, t) {
-                if (t < 0) t += 1;
-                if (t > 1) t -= 1;
-                if (t < 1 / 6) return p + (q - p) * 6 * t;
-                if (t < 1 / 2) return q;
-                if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-                return p;
-            }
-            var q = light < 0.5 ? light * (1 + sat) : light + sat - light * sat;
-            var p = 2 * light - q;
-            r = hueToRgb(p, q, hue + 1 / 3);
-            g = hueToRgb(p, q, hue);
-            b = hueToRgb(p, q, hue - 1 / 3);
-        }
-        function toHex(value) {
-            var byte = Math.round(Math.max(0, Math.min(1, value)) * 255);
-            return (byte < 16 ? "0" : "") + byte.toString(16);
-        }
-        return "#" + toHex(r) + toHex(g) + toHex(b);
-    }
-
-    function relativeLuminance(hex) {
-        var rgb = hexToRgb(hex);
-        var channels = rgb.map(function(channel) {
-            var value = channel / 255;
-            return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-    }
-
-    function contrastRatio(hexA, hexB) {
-        var lumA = relativeLuminance(hexA);
-        var lumB = relativeLuminance(hexB);
-        var lighter = Math.max(lumA, lumB);
-        var darker = Math.min(lumA, lumB);
-        return (lighter + 0.05) / (darker + 0.05);
-    }
-
-    function deriveGroupColor(parentHex, siblingIndex, siblingCount, dark, bgHex) {
-        var hsl = rgbToHsl(hexToRgb(parentHex));
-        var spread = siblingCount > 1 ? Math.min(60, (siblingCount - 1) * 15) : 0;
-        var hueOffset = siblingCount > 1 ? -spread / 2 + (siblingIndex * spread) / (siblingCount - 1) : 0;
-        var lightOffset = siblingCount > 1 ? (siblingIndex - (siblingCount - 1) / 2) * (dark ? 3 : -3) : 0;
-        var hue = hsl.h + hueOffset;
-        var saturation = Math.max(26, Math.min(90, hsl.s * 0.75));
-        var lightness = hsl.l + lightOffset + (dark ? 3 : -4);
-        lightness = Math.max(dark ? 58 : 28, Math.min(dark ? 78 : 42, lightness));
-        var color = hslToHex(hue, saturation, lightness);
-
-        var guard = 0;
-        while (contrastRatio(color, bgHex) < 4.5 && guard < 30) {
-            lightness += dark ? 1.5 : -1.5;
-            color = hslToHex(hue, saturation, lightness);
-            guard++;
-        }
-        return color;
-    }
-
-    function averageHexColors(colors) {
-        if (!colors.length) return "#2f6b3f";
-        var r = 0;
-        var g = 0;
-        var b = 0;
-        colors.forEach(function(hex) {
-            var rgb = hexToRgb(hex);
-            r += rgb[0];
-            g += rgb[1];
-            b += rgb[2];
-        });
-        var count = colors.length;
-        function channel(value) {
-            var hex = Math.round(value / count).toString(16);
-            return hex.length < 2 ? "0" + hex : hex;
-        }
-        return "#" + channel(r) + channel(g) + channel(b);
-    }
-
-    function isLegendIndexNode(node) {
-        if (!node) return false;
-        if (node === rootNode || node.id === "root") return true;
-        return !!(node._categories && node._categories.indexOf("index") !== -1);
-    }
-
-    function findLowestAncestorIndexNode(node, nodeByUrl) {
-        var url = node.url || "";
-        while (url && url !== "/") {
-            if (url.charAt(url.length - 1) === "/") url = url.slice(0, -1);
-            var slash = url.lastIndexOf("/");
-            if (slash < 0) break;
-            url = url.slice(0, slash + 1);
-            var ancestor = nodeByUrl[url];
-            if (ancestor && ancestor !== node && isLegendIndexNode(ancestor)) return ancestor;
-            if (url === "/") break;
-        }
-        return rootNode;
-    }
-
-    function deriveColorFromAncestor(ancestorColor, steps, dark, bgHex) {
-        var color = ancestorColor;
-        var count = Math.max(1, steps);
-        for (var i = 0; i < count; i++) {
-            color = deriveGroupColor(color, 0, 1, dark, bgHex);
-        }
-        return color;
-    }
+    var legendIndexNodes = [];
 
     function refreshColors() {
-        var theme = refreshThemeColors();
-        var dark = theme.dark;
-        var bgHex = theme.bg;
-        var topPalette = dark ? TOP_COLORS_DARK : TOP_COLORS_LIGHT;
-        nodeColorMap = {};
-        indexColorMap = {};
-
-        indexNodes = nodes
-            .filter(function(node) {
-                return node._isIndexTarget;
-            })
-            .sort(function(a, b) {
-                var depthA = a._layoutDepth || 0;
-                var depthB = b._layoutDepth || 0;
-                if (depthA !== depthB) return depthA - depthB;
-                return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-            });
-
-        if (!indexNodes.length) {
-            nodes.forEach(function(node) {
-                nodeColorMap[node.id] = topPalette[0];
-            });
-            return;
-        }
-
-        var topIndexNodes = indexNodes.filter(function(node) {
-            return (node._layoutDepth || 0) <= 1;
-        });
-        topIndexNodes.forEach(function(node, index) {
-            indexColorMap[node.id] = topPalette[index % topPalette.length];
-        });
-        if (rootNode && indexColorMap[rootNode.id]) {
-            indexColorMap[rootNode.id] = dark ? ROOT_COLOR_DARK : ROOT_COLOR_LIGHT;
-        }
-
-        var deeperIndexNodes = indexNodes.filter(function(node) {
-            return (node._layoutDepth || 0) > 1;
-        });
-        var deeperGroups = {};
-        deeperIndexNodes.forEach(function(node) {
-            var parent = null;
-            for (var i = 0; i < node._indexTargets.length; i++) {
-                var target = node._indexTargets[i];
-                if (indexColorMap[target.id]) {
-                    parent = target.id;
-                    break;
-                }
-            }
-            if (!parent && node._indexTargets.length) parent = node._indexTargets[0].id;
-            if (!parent) {
-                indexColorMap[node.id] = topPalette[0];
-                return;
-            }
-            if (!deeperGroups[parent]) deeperGroups[parent] = [];
-            deeperGroups[parent].push(node);
-        });
-
-        var guard = 0;
-        var unresolved = deeperIndexNodes.filter(function(node) {
-            return !indexColorMap[node.id];
-        });
-        while (unresolved.length && guard < 20) {
-            var progressed = false;
-            Object.keys(deeperGroups).forEach(function(parentId) {
-                if (!indexColorMap[parentId]) return;
-                var children = deeperGroups[parentId];
-                children.forEach(function(node, index) {
-                    if (indexColorMap[node.id]) return;
-                    indexColorMap[node.id] = deriveGroupColor(
-                        indexColorMap[parentId],
-                        index,
-                        children.length,
-                        dark,
-                        bgHex
-                    );
-                    progressed = true;
-                });
-            });
-            unresolved = unresolved.filter(function(node) {
-                return !indexColorMap[node.id];
-            });
-            if (!progressed) break;
-            guard++;
-        }
-
-        if (unresolved.length) {
-            var fallbackParent = (rootNode && indexColorMap[rootNode.id]) || topPalette[0];
-            unresolved.forEach(function(node, index) {
-                indexColorMap[node.id] = deriveGroupColor(fallbackParent, index, unresolved.length, dark, bgHex);
-            });
-        }
-
-        var nodeByUrl = {};
-        nodes.forEach(function(node) {
-            nodeByUrl[node.url] = node;
-        });
-        nodes.forEach(function(node) {
-            if (indexColorMap[node.id]) {
-                nodeColorMap[node.id] = indexColorMap[node.id];
-                return;
-            }
-            var colors = [];
-            var targets = node._indexTargets || [];
-            targets.forEach(function(target) {
-                if (indexColorMap[target.id]) colors.push(indexColorMap[target.id]);
-            });
-            if (colors.length) {
-                nodeColorMap[node.id] = averageHexColors(colors);
-                return;
-            }
-            var ancestor = findLowestAncestorIndexNode(node, nodeByUrl);
-            var ancestorColor =
-                (ancestor && indexColorMap[ancestor.id]) || (rootNode && indexColorMap[rootNode.id]) || topPalette[0];
-            var steps = Math.max(1, (node._layoutDepth || 0) - ((ancestor && ancestor._layoutDepth) || 0));
-            nodeColorMap[node.id] = deriveColorFromAncestor(ancestorColor, steps, dark, bgHex);
-        });
+        refreshThemeColors();
     }
 
     function nodeColor(node) {
-        return nodeColorMap[node.id] || "#2f6b3f";
+        var dark = themeColors ? themeColors.dark : isDarkTheme();
+        return (dark ? node.colorDark : node.colorLight) || "#2f6b3f";
     }
 
     function fuzzyMatch(title, query) {
@@ -524,18 +163,6 @@
                 matchedCount++;
             }
         });
-    }
-
-    function radiusForWeight(weight) {
-        return 3.5 + Math.sqrt(Math.max(0, weight)) * 0.5;
-    }
-
-    function uniqueGroups() {
-        var seen = {};
-        nodes.forEach(function(node) {
-            if (node.group) seen[node.group] = true;
-        });
-        return Object.keys(seen).sort();
     }
 
     function makeElement(tag, className, text) {
@@ -574,11 +201,10 @@
             )
         );
         var groupRow = makeElement("div", "legend-items");
-        indexNodes.forEach(function(indexNode) {
-            if (!isLegendIndexNode(indexNode)) return;
+        legendIndexNodes.forEach(function(indexNode) {
             var item = makeElement("span", "legend-item");
             var swatch = makeElement("span", "legend-swatch");
-            swatch.style.background = indexColorMap[indexNode.id] || "#2f6b3f";
+            swatch.style.background = nodeColor(indexNode);
             item.appendChild(swatch);
             item.appendChild(document.createTextNode(indexNode.id));
             groupRow.appendChild(item);
@@ -631,139 +257,6 @@
         view.y = anchorScreen.y - ry;
     }
 
-    function buildNodeDepths() {
-        rootNode = null;
-        for (var i = 0; i < nodes.length; i++) {
-            if (nodes[i].url === "/" || nodes[i].id === "root") {
-                rootNode = nodes[i];
-                break;
-            }
-        }
-        if (!rootNode && nodes.length) rootNode = nodes[0];
-
-        indexChildren = {};
-        linkGroups.forEach(function(group) {
-            if (group.types.indexOf("indexes") === -1) return;
-            var parent = group.target;
-            if (!indexChildren[parent.index]) indexChildren[parent.index] = [];
-            indexChildren[parent.index].push(group.source);
-        });
-
-        var adjacency = {};
-        linkGroups.forEach(function(group) {
-            var sourceIndex = group.source.index;
-            var targetIndex = group.target.index;
-            if (!adjacency[sourceIndex]) adjacency[sourceIndex] = [];
-            adjacency[sourceIndex].push(group.target);
-            if (!adjacency[targetIndex]) adjacency[targetIndex] = [];
-            adjacency[targetIndex].push(group.source);
-        });
-
-        nodes.forEach(function(node) {
-            node._layoutDepth = -1;
-        });
-        if (rootNode) {
-            rootNode._layoutDepth = 0;
-            var queue = [rootNode];
-            var head = 0;
-            while (head < queue.length) {
-                var current = queue[head++];
-                var neighbors = adjacency[current.index] || [];
-                for (var c = 0; c < neighbors.length; c++) {
-                    var neighbor = neighbors[c];
-                    if (neighbor._layoutDepth >= 0) continue;
-                    neighbor._layoutDepth = current._layoutDepth + 1;
-                    queue.push(neighbor);
-                }
-            }
-        }
-        nodes.forEach(function(node) {
-            if (node._layoutDepth < 0) node._layoutDepth = 1;
-        });
-    }
-
-    function computeDescendantCounts() {
-        nodes.forEach(function(node) {
-            var visited = {};
-            visited[node.index] = true;
-            var queue = [];
-            var directChildren = indexChildren[node.index] || [];
-            for (var i = 0; i < directChildren.length; i++) {
-                var direct = directChildren[i];
-                if (visited[direct.index]) continue;
-                visited[direct.index] = true;
-                queue.push(direct);
-            }
-            var count = 0;
-            var head = 0;
-            while (head < queue.length) {
-                var current = queue[head++];
-                count++;
-                var children = indexChildren[current.index] || [];
-                for (var c = 0; c < children.length; c++) {
-                    var child = children[c];
-                    if (visited[child.index]) continue;
-                    visited[child.index] = true;
-                    queue.push(child);
-                }
-            }
-            node.descendantCount = count;
-        });
-    }
-
-    function computeRadialTargets() {
-        var counts = {};
-        var maxDepth = 0;
-        nodes.forEach(function(node) {
-            counts[node._layoutDepth] = (counts[node._layoutDepth] || 0) + 1;
-            if (node._layoutDepth > maxDepth) maxDepth = node._layoutDepth;
-        });
-
-        var radii = {};
-        var cumulative = 0;
-        var previous = 0;
-        for (var depth = 0; depth <= maxDepth; depth++) {
-            cumulative += counts[depth] || 0;
-            if (depth === 0) {
-                radii[depth] = 0;
-            } else {
-                radii[depth] = Math.max(previous + 110, Math.sqrt(cumulative) * 52 + depth * 18);
-            }
-            previous = radii[depth];
-        }
-
-        nodes.forEach(function(node) {
-            node._targetRadius = node === rootNode ? 0 : radii[node._layoutDepth] || 0;
-        });
-    }
-
-    function placeInitialRadial() {
-        if (rootNode) {
-            rootNode.x = 0;
-            rootNode.y = 0;
-            rootNode.vx = 0;
-            rootNode.vy = 0;
-        }
-        var byDepth = {};
-        nodes.forEach(function(node) {
-            if (node === rootNode) return;
-            if (!byDepth[node._layoutDepth]) byDepth[node._layoutDepth] = [];
-            byDepth[node._layoutDepth].push(node);
-        });
-        Object.keys(byDepth).forEach(function(depthKey) {
-            var depth = Number(depthKey);
-            var layer = byDepth[depthKey];
-            layer.forEach(function(node, index) {
-                var angle = depth * 0.37 + (index * 2 * Math.PI) / layer.length;
-                var radius = node._targetRadius || 0;
-                node.x = Math.cos(angle) * radius;
-                node.y = Math.sin(angle) * radius;
-                node.vx = 0;
-                node.vy = 0;
-            });
-        });
-    }
-
     function fitView() {
         if (!nodes.length) return;
         var width = canvasRect.width;
@@ -773,8 +266,6 @@
         if (rootNode) {
             rootNode.x = 0;
             rootNode.y = 0;
-            rootNode.vx = 0;
-            rootNode.vy = 0;
         }
         var center = rootNode || nodes[0];
         var maxRadius = 1;
@@ -813,101 +304,6 @@
         fitView();
     }
 
-    function simulate(iterations) {
-        var n = nodes.length;
-        var linkDistance = 55;
-        var repulsion = 9000;
-        var linkStrength = 0.005;
-        var radialStrength = 0.02;
-        var gravity = 0.001;
-        var damping = 0.82;
-        var minForceDist2 = 36;
-        var maxVelocity = 30;
-
-        for (var iter = 0; iter < iterations; iter++) {
-            var alpha = Math.max(0.02, 1 - iter / iterations);
-
-            for (var i = 0; i < n; i++) {
-                var a = nodes[i];
-                for (var j = i + 1; j < n; j++) {
-                    var b = nodes[j];
-                    var dx = b.x - a.x;
-                    var dy = b.y - a.y;
-                    var dist2 = dx * dx + dy * dy;
-                    if (dist2 < 0.01) {
-                        dx = Math.random() - 0.5;
-                        dy = Math.random() - 0.5;
-                        dist2 = dx * dx + dy * dy + 0.01;
-                    }
-                    var effectiveDist2 = Math.max(dist2, minForceDist2);
-                    var force = repulsion / (effectiveDist2 * Math.sqrt(effectiveDist2)) * alpha;
-                    var fx = dx * force;
-                    var fy = dy * force;
-                    a.vx -= fx;
-                    a.vy -= fy;
-                    b.vx += fx;
-                    b.vy += fy;
-                }
-            }
-
-            for (var k = 0; k < linkGroups.length; k++) {
-                var group = linkGroups[k];
-                var source = group.source;
-                var target = group.target;
-                var ldx = target.x - source.x;
-                var ldy = target.y - source.y;
-                var dist = Math.sqrt(ldx * ldx + ldy * ldy) || 0.01;
-                var lf = (dist - linkDistance) * linkStrength * alpha;
-                var lfx = ldx / dist * lf;
-                var lfy = ldy / dist * lf;
-                source.vx += lfx;
-                source.vy += lfy;
-                target.vx -= lfx;
-                target.vy -= lfy;
-            }
-
-            for (var m = 0; m < n; m++) {
-                var node = nodes[m];
-                if (node === rootNode) {
-                    node.x = 0;
-                    node.y = 0;
-                    node.vx = 0;
-                    node.vy = 0;
-                    continue;
-                }
-                var targetRadius = node._targetRadius || 0;
-                var currentRadius = Math.sqrt(node.x * node.x + node.y * node.y) || 0.01;
-                if (targetRadius > 0) {
-                    var radialForce = (targetRadius - currentRadius) * radialStrength * alpha;
-                    node.vx += (node.x / currentRadius) * radialForce;
-                    node.vy += (node.y / currentRadius) * radialForce;
-                }
-                node.vx -= node.x * gravity * alpha;
-                node.vy -= node.y * gravity * alpha;
-                node.vx *= damping;
-                node.vy *= damping;
-                var speed = Math.sqrt(node.vx * node.vx + node.vy * node.vy);
-                if (speed > maxVelocity) {
-                    node.vx *= maxVelocity / speed;
-                    node.vy *= maxVelocity / speed;
-                }
-                node.x += node.vx;
-                node.y += node.vy;
-            }
-        }
-    }
-
-    function drawArrow(x, y, angle, length, color) {
-        var spread = 0.45;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - length * Math.cos(angle - spread), y - length * Math.sin(angle - spread));
-        ctx.lineTo(x - length * Math.cos(angle + spread), y - length * Math.sin(angle + spread));
-        ctx.closePath();
-        ctx.fill();
-    }
-
     function draw() {
         var width = canvasRect.width;
         var height = canvasRect.height;
@@ -928,7 +324,6 @@
             var ry = node.x * sin + node.y * cos;
             node._sx = rx * view.scale + view.x;
             node._sy = ry * view.scale + view.y;
-            node._radius = radiusForWeight(node.degree + (node.descendantCount || 0));
         });
 
         var active =
@@ -1204,12 +599,15 @@
                 title: decodeTitle(node.title),
                 url: node.url,
                 group: node.group || "root",
+                depth: node.depth || 0,
                 index: index,
-                degree: 0,
-                x: 0,
-                y: 0,
-                vx: 0,
-                vy: 0
+                degree: node.degree || 0,
+                descendantCount: node.descendantCount || 0,
+                x: node.x || 0,
+                y: node.y || 0,
+                _radius: node.radius || 3.5,
+                colorLight: node.colorLight,
+                colorDark: node.colorDark
             };
         });
 
@@ -1218,56 +616,34 @@
             byId[node.id] = node;
         });
 
-        var groupsByPair = {};
+        rootNode = (data.root && byId[data.root]) || null;
+        if (!rootNode) {
+            for (var i = 0; i < nodes.length; i++) {
+                if (nodes[i].url === "/" || nodes[i].id === "root") {
+                    rootNode = nodes[i];
+                    break;
+                }
+            }
+            if (!rootNode && nodes.length) rootNode = nodes[0];
+        }
+
         linkGroups = [];
         (data.links || []).forEach(function(link) {
             var source = byId[link.source];
             var target = byId[link.target];
-            if (!source || !target || !EDGE_STYLES[link.type]) return;
-            var key = link.source + "\n" + link.target;
-            var group = groupsByPair[key];
-            if (!group) {
-                group = { source: source, target: target, types: [] };
-                groupsByPair[key] = group;
-                linkGroups.push(group);
-            }
-            if (group.types.indexOf(link.type) === -1) group.types.push(link.type);
+            if (!source || !target) return;
+            var types = [];
+            (link.types || []).forEach(function(type) {
+                if (EDGE_STYLES[type] && types.indexOf(type) === -1) types.push(type);
+            });
+            if (types.length) linkGroups.push({ source: source, target: target, types: types });
         });
 
-        var neighborSets = nodes.map(function() {
-            return {};
-        });
-        nodes.forEach(function(node) {
-            node._indexTargets = [];
-            node._categories = [];
-            node._isIndexTarget = false;
-        });
-        linkGroups.forEach(function(group) {
-            var source = group.source;
-            var target = group.target;
-            if (group.types.indexOf("indexes") !== -1) {
-                source._indexTargets.push(target);
-                target._isIndexTarget = true;
-            }
-            if (group.types.indexOf("categories") !== -1) {
-                source._categories.push(target.id);
-            }
-            if (!neighborSets[source.index][target.index]) {
-                neighborSets[source.index][target.index] = true;
-                source.degree++;
-            }
-            if (!neighborSets[target.index][source.index]) {
-                neighborSets[target.index][source.index] = true;
-                target.degree++;
-            }
+        legendIndexNodes = [];
+        (data.legendIndexNodes || []).forEach(function(id) {
+            if (byId[id]) legendIndexNodes.push(byId[id]);
         });
 
-        buildNodeDepths();
-        computeDescendantCounts();
-        computeRadialTargets();
-        placeInitialRadial();
-
-        simulate(300);
         resize();
         refreshColors();
         refreshFilterMatches();

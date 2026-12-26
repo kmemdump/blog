@@ -26,7 +26,7 @@ int main(int argc, char* argv[]) {
 #if !defined(_MSC_VER)
     nob_cmd_append(&cmd, "cc", "-std=c99", "-Wall", "-Wextra", "-o", output, SRC_FOLDER "main.c",
                    SRC_FOLDER "graph.c", SRC_FOLDER "tinytemplate.c", SRC_FOLDER "md4c.c", SRC_FOLDER "md4c-html.c",
-                   SRC_FOLDER "entity.c");
+                   SRC_FOLDER "entity.c", "-lm");
 #else
     nob_cmd_append(&cmd, "cl", "-I.", "-std=c99", "/Fe:" BUILD_FOLDER "static-site-builder", SRC_FOLDER "main.c",
                    SRC_FOLDER "graph.c", SRC_FOLDER "tinytemplate.c", SRC_FOLDER "md4c.c", SRC_FOLDER "md4c-html.c",

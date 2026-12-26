@@ -48,8 +48,15 @@
   it from the toggle. Supports pan, zoom, and rotation (Shift/right-drag, or
   touch pinch-zoom, twist-rotate, and two-finger pan). Clicking or tapping a
   node persistently highlights it and its edges/neighbors until another node
-  is clicked; double-clicking or double-tapping a node opens its page,
-  loaded from `build/dist/assets/graph.json` via `assets/graph-view.js`.
+  is clicked; double-clicking or double-tapping a node opens its page.
+  The build writes `build/dist/assets/graph.json` with nodes already carrying
+  route data, BFS depth, unique degree, index-descendant count, radius,
+  deterministic layout coordinates, and light/dark colors, plus grouped links
+  and the legend index list. `assets/graph-view.js` is therefore UI-only:
+  viewport fitting, canvas drawing, filtering, tooltips, legend rendering,
+  theme selection, and pointer/touch interaction. The node-color derivation
+  constants in `src/graph.c` mirror the light/dark `--bg` values in
+  `assets/style.css`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - Relative Markdown links to other notes (e.g. `./other-note` or
