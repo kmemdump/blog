@@ -10,6 +10,9 @@
     var linkGroups = [];
     var view = { scale: 1, x: 0, y: 0, rotation: 0 };
     var hovered = null;
+    var selectedNode = null;
+    var lastTapNode = null;
+    var lastTapTime = 0;
     var interaction = null;
     var pointer = null;
     var touchPointers = {};
@@ -19,6 +22,7 @@
     var matchedCount = 0;
     var rootNode = null;
     var indexChildren = {};
+    var DOUBLE_TAP_MS = 400;
 
     var EDGE_STYLES = {
         indexes: {
@@ -927,7 +931,10 @@
             node._radius = radiusForWeight(node.degree + (node.descendantCount || 0));
         });
 
-        var active = hovered || (interaction && interaction.mode === "node" ? interaction.node : null);
+        var active =
+            hovered ||
+            (interaction && interaction.mode === "node" ? interaction.node : null) ||
+            selectedNode;
         var filterActive = filterQuery.trim().length > 0;
         var connected = null;
         if (active) {
@@ -939,24 +946,38 @@
             });
         }
 
-        if (!active && !filterActive) {
-            var lineBatches = {};
-            var arrowBatches = {};
-            linkGroups.forEach(function(group) {
-                var source = group.source;
-                var target = group.target;
-                var dx = target._sx - source._sx;
-                var dy = target._sy - source._sy;
-                var length = Math.sqrt(dx * dx + dy * dy);
-                if (length < 0.5) return;
+        var lineBatches = {};
+        linkGroups.forEach(function(group) {
+            var source = group.source;
+            var target = group.target;
+            var dx = target._sx - source._sx;
+            var dy = target._sy - source._sy;
+            var length = Math.sqrt(dx * dx + dy * dy);
+            if (length < 0.5) return;
 
-                var ux = dx / length;
-                var uy = dy / length;
-                var px = -uy;
-                var py = ux;
-                var count = group.types.length;
+            var ux = dx / length;
+            var uy = dy / length;
+            var px = -uy;
+            var py = ux;
+            var activeEdge = active && (source === active || target === active);
+            var count = group.types.length;
 
-                group.types.forEach(function(type, index) {
+            var alpha = 0.3;
+            var lineWidth = 1.1;
+            if (active) {
+                if (activeEdge) {
+                    alpha = 1;
+                    lineWidth = 2.2;
+                } else {
+                    alpha = 0.04;
+                }
+            } else if (filterActive) {
+                var bothMatched = matchedNodes[source.index] && matchedNodes[target.index];
+                alpha = bothMatched ? 0.65 : 0.035;
+                lineWidth = bothMatched ? 1.6 : 1.1;
+            }
+
+            group.types.forEach(function(type, index) {
                     var style = EDGE_STYLES[type];
                     if (!style) return;
                     var offset = (index - (count - 1) / 2) * 2.4;
@@ -980,15 +1001,22 @@
                     }
                     if (length <= arrowLength * 2 + 3) return;
 
-                    var lines = lineBatches[type];
-                    if (!lines) lines = lineBatches[type] = [];
-                    lines.push(startX, startY, endX, endY);
+                    var batchKey = type + "|" + alpha + "|" + lineWidth;
+                    var batch = lineBatches[batchKey];
+                    if (!batch) {
+                        batch = lineBatches[batchKey] = {
+                            type: type,
+                            alpha: alpha,
+                            lineWidth: lineWidth,
+                            lines: [],
+                            arrows: []
+                        };
+                    }
+                    batch.lines.push(startX, startY, endX, endY);
 
                     if (style.arrowTarget) {
-                        var targetArrows = arrowBatches[type];
-                        if (!targetArrows) targetArrows = arrowBatches[type] = [];
                         var targetAngle = Math.atan2(uy, ux);
-                        targetArrows.push(
+                        batch.arrows.push(
                             targetTipX,
                             targetTipY,
                             targetTipX - arrowLength * Math.cos(targetAngle - 0.45),
@@ -998,10 +1026,8 @@
                         );
                     }
                     if (style.arrowSource) {
-                        var sourceArrows = arrowBatches[type];
-                        if (!sourceArrows) sourceArrows = arrowBatches[type] = [];
                         var sourceAngle = Math.atan2(-uy, -ux);
-                        sourceArrows.push(
+                        batch.arrows.push(
                             sourceTipX,
                             sourceTipY,
                             sourceTipX - arrowLength * Math.cos(sourceAngle - 0.45),
@@ -1013,16 +1039,17 @@
                 });
             });
 
-            Object.keys(lineBatches).forEach(function(type) {
-                var style = EDGE_STYLES[type];
-                var color = edgeColors[type];
-                ctx.globalAlpha = 0.3;
+            Object.keys(lineBatches).forEach(function(key) {
+                var batch = lineBatches[key];
+                var style = EDGE_STYLES[batch.type];
+                var color = edgeColors[batch.type];
+                ctx.globalAlpha = batch.alpha;
                 ctx.strokeStyle = color;
                 ctx.fillStyle = color;
-                ctx.lineWidth = 1.1;
+                ctx.lineWidth = batch.lineWidth;
                 ctx.setLineDash(style.dashed ? [5, 3] : []);
                 ctx.beginPath();
-                var lines = lineBatches[type];
+                var lines = batch.lines;
                 for (var i = 0; i < lines.length; i += 4) {
                     ctx.moveTo(lines[i], lines[i + 1]);
                     ctx.lineTo(lines[i + 2], lines[i + 3]);
@@ -1030,8 +1057,8 @@
                 ctx.stroke();
                 ctx.setLineDash([]);
 
-                var arrows = arrowBatches[type];
-                if (arrows && arrows.length) {
+                var arrows = batch.arrows;
+                if (arrows.length) {
                     ctx.beginPath();
                     for (var j = 0; j < arrows.length; j += 6) {
                         ctx.moveTo(arrows[j], arrows[j + 1]);
@@ -1042,78 +1069,6 @@
                     ctx.fill();
                 }
             });
-        } else {
-            linkGroups.forEach(function(group) {
-                var source = group.source;
-                var target = group.target;
-                var dx = target._sx - source._sx;
-                var dy = target._sy - source._sy;
-                var length = Math.sqrt(dx * dx + dy * dy);
-                if (length < 0.5) return;
-
-                var ux = dx / length;
-                var uy = dy / length;
-                var px = -uy;
-                var py = ux;
-                var activeEdge = active && (source === active || target === active);
-                var count = group.types.length;
-
-                group.types.forEach(function(type, index) {
-                    var style = EDGE_STYLES[type];
-                    if (!style) return;
-                    var color = edgeColors[type];
-                    var offset = (index - (count - 1) / 2) * 2.4;
-                    var arrowLength = Math.min(8, Math.max(4, length * 0.25));
-                    var sourceTipX = source._sx + px * offset + ux * (source._radius + 3);
-                    var sourceTipY = source._sy + py * offset + uy * (source._radius + 3);
-                    var targetTipX = target._sx + px * offset - ux * (target._radius + 3);
-                    var targetTipY = target._sy + py * offset - uy * (target._radius + 3);
-                    var startX = sourceTipX;
-                    var startY = sourceTipY;
-                    var endX = targetTipX;
-                    var endY = targetTipY;
-
-                    if (style.arrowSource) {
-                        startX += ux * arrowLength;
-                        startY += uy * arrowLength;
-                    }
-                    if (style.arrowTarget) {
-                        endX -= ux * arrowLength;
-                        endY -= uy * arrowLength;
-                    }
-                    if (length <= arrowLength * 2 + 3) return;
-
-                    var alpha = 0.3;
-                    var lineWidth = 1.1;
-                    if (active) {
-                        if (activeEdge) {
-                            alpha = 1;
-                            lineWidth = 2.2;
-                        } else {
-                            alpha = 0.04;
-                        }
-                    } else if (filterActive) {
-                        var bothMatched = matchedNodes[source.index] && matchedNodes[target.index];
-                        alpha = bothMatched ? 0.65 : 0.035;
-                        lineWidth = bothMatched ? 1.6 : 1.1;
-                    }
-                    ctx.globalAlpha = alpha;
-                    ctx.strokeStyle = color;
-                    ctx.fillStyle = color;
-                    ctx.lineWidth = lineWidth;
-                    ctx.setLineDash(style.dashed ? [5, 3] : []);
-                    ctx.beginPath();
-                    ctx.moveTo(startX, startY);
-                    ctx.lineTo(endX, endY);
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-
-                    if (style.arrowTarget) drawArrow(targetTipX, targetTipY, Math.atan2(uy, ux), arrowLength, color);
-                    if (style.arrowSource) drawArrow(sourceTipX, sourceTipY, Math.atan2(-uy, -ux), arrowLength, color);
-                });
-            });
-        }
-
         nodes.forEach(function(node) {
             var isActive = node === active;
             var isConnected = connected && connected[node.index];
@@ -1222,6 +1177,22 @@
         scheduleDraw();
     }
 
+    function activateNode(node, pointerType) {
+        if (!node) return;
+        var now = Date.now();
+        var threshold = pointerType === "touch" ? 350 : 500;
+        if (lastTapNode === node && now - lastTapTime <= threshold) {
+            lastTapNode = null;
+            lastTapTime = 0;
+            if (node.url) window.location.href = node.url;
+            return;
+        }
+        selectedNode = node;
+        lastTapNode = node;
+        lastTapTime = now;
+        scheduleDraw();
+    }
+
     function pointerPosition(event) {
         return { x: event.clientX - canvasRect.left, y: event.clientY - canvasRect.top };
     }
@@ -1320,6 +1291,8 @@
             var rect = canvas.getBoundingClientRect();
             var center = { x: rect.width / 2, y: rect.height / 2 };
             setHovered(null);
+            lastTapNode = null;
+            lastTapTime = 0;
             interaction = {
                 mode: "rotate",
                 startX: point.x,
@@ -1343,6 +1316,8 @@
             };
         } else {
             setHovered(null);
+            lastTapNode = null;
+            lastTapTime = 0;
             interaction = {
                 mode: "pan",
                 startX: point.x,
@@ -1359,7 +1334,13 @@
         if (!interaction) return;
         var dx = point.x - interaction.startX;
         var dy = point.y - interaction.startY;
-        if (Math.abs(dx) + Math.abs(dy) > 3) interaction.moved = true;
+        if (Math.abs(dx) + Math.abs(dy) > 3 && !interaction.moved) {
+            interaction.moved = true;
+            if (interaction.mode === "node") {
+                lastTapNode = null;
+                lastTapTime = 0;
+            }
+        }
 
         if (interaction.mode === "node") {
             var world = screenToWorld(point.x, point.y);
@@ -1380,6 +1361,8 @@
     function beginTouchGesture() {
         var points = touchPointList();
         if (points.length < 2) return;
+        lastTapNode = null;
+        lastTapTime = 0;
         var first = points[0];
         var second = points[1];
         var dx = second.x - first.x;
@@ -1489,7 +1472,7 @@
             var node = interaction.node;
             interaction = null;
             canvas.classList.remove("is-dragging");
-            if (node.url) window.location.href = node.url;
+            activateNode(node, event.pointerType);
             return;
         }
         interaction = null;
@@ -1545,7 +1528,9 @@
         interaction = null;
         canvas.classList.remove("is-dragging");
         if (!cancelled && finished && finished.mode === "node" && !finished.moved) {
-            if (finished.node.url) window.location.href = finished.node.url;
+            pointer = null;
+            updateTooltip();
+            activateNode(finished.node, event.pointerType);
             return;
         }
         pointer = null;

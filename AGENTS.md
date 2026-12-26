@@ -46,7 +46,9 @@
   fuzzy title filter at the top of the legend that highlights matching nodes;
   the legend is collapsed by default to that search bar row and expands below
   it from the toggle. Supports pan, zoom, and rotation (Shift/right-drag, or
-  touch pinch-zoom, twist-rotate, and two-finger pan),
+  touch pinch-zoom, twist-rotate, and two-finger pan). Clicking or tapping a
+  node persistently highlights it and its edges/neighbors until another node
+  is clicked; double-clicking or double-tapping a node opens its page,
   loaded from `build/dist/assets/graph.json` via `assets/graph-view.js`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
