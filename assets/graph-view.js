@@ -10,6 +10,7 @@
     var linkGroups = [];
     var view = { scale: 1, x: 0, y: 0, rotation: 0 };
     var baseScale = 1;
+    var NODE_OUTLINE_COLOR = "#242320";
     var hovered = null;
     var selectedNode = null;
     var lastTapNode = null;
@@ -139,8 +140,7 @@
     }
 
     function nodeColor(node) {
-        var dark = themeColors ? themeColors.dark : isDarkTheme();
-        return (dark ? node.colorDark : node.colorLight) || "#2f6b3f";
+        return node.color || "#2f6b3f";
     }
 
     function fuzzyMatch(title, query) {
@@ -491,7 +491,7 @@
                 ctx.stroke();
             }
             ctx.lineWidth = 1;
-            ctx.strokeStyle = colors.fg;
+            ctx.strokeStyle = NODE_OUTLINE_COLOR;
             ctx.stroke();
         });
 
@@ -614,8 +614,7 @@
                 y: node.y || 0,
                 _baseRadius: node.radius || 3.5,
                 _radius: node.radius || 3.5,
-                colorLight: node.colorLight,
-                colorDark: node.colorDark
+                color: node.color
             };
         });
 

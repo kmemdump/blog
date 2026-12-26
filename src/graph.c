@@ -544,7 +544,6 @@ static void derive_group_color(
     const char* parent_hex,
     size_t sibling_index,
     size_t sibling_count,
-    bool dark,
     const char* bg_hex,
     char out[8]
 ) {
@@ -556,17 +555,17 @@ static void derive_group_color(
         ? -spread / 2.0 + ((double)sibling_index * spread) / (double)(sibling_count - 1)
         : 0.0;
     double light_offset = sibling_count > 1
-        ? ((double)sibling_index - (double)(sibling_count - 1) / 2.0) * (dark ? 3.0 : -3.0)
+        ? ((double)sibling_index - (double)(sibling_count - 1) / 2.0) * 3.0
         : 0.0;
     double hue = hsl.h + hue_offset;
     double saturation = fmax(26.0, fmin(90.0, hsl.s * 0.75));
-    double lightness = hsl.l + light_offset + (dark ? 3.0 : -4.0);
-    lightness = fmax(dark ? 58.0 : 28.0, fmin(dark ? 78.0 : 42.0, lightness));
+    double lightness = hsl.l + light_offset + 3.0;
+    lightness = fmax(58.0, fmin(78.0, lightness));
     hsl_to_hex(hue, saturation, lightness, out);
 
     int guard = 0;
     while (contrast_ratio(out, bg_hex) < 4.5 && guard < 30) {
-        lightness += dark ? 1.5 : -1.5;
+        lightness += 1.5;
         hsl_to_hex(hue, saturation, lightness, out);
         guard++;
     }
@@ -596,7 +595,6 @@ static void average_hex_colors(const char** colors, size_t count, char out[8]) {
 static void derive_color_from_ancestor(
     const char* ancestor_color,
     int steps,
-    bool dark,
     const char* bg_hex,
     char out[8]
 ) {
@@ -605,7 +603,7 @@ static void derive_color_from_ancestor(
     int count = steps < 1 ? 1 : steps;
     for (int i = 0; i < count; i++) {
         char next[8];
-        derive_group_color(color, 0, 1, dark, bg_hex, next);
+        derive_group_color(color, 0, 1, bg_hex, next);
         memcpy(color, next, 8);
     }
     memcpy(out, color, 8);
@@ -818,7 +816,7 @@ static size_t find_lowest_ancestor_index_node(
     return result;
 }
 
-static void compute_theme_colors(
+static void compute_node_colors(
     const Page* pages,
     size_t n,
     size_t root_idx,
@@ -828,20 +826,14 @@ static void compute_theme_colors(
     const size_t** index_targets,
     const size_t* index_target_counts,
     const unsigned char* legend_node,
-    bool dark,
-    const char* bg_hex,
     char* node_colors
 ) {
-    static const char* const palette_light[] = {
-        "#1d4ed8", "#c2410c", "#7e22ce", "#15803d", "#b91c1c", "#0f766e", "#a21caf",
-        "#a16207", "#0e7490", "#4338ca", "#be185d", "#4d7c0f", "#0369a1"
-    };
-    static const char* const palette_dark[] = {
+    static const char* const palette[] = {
         "#60a5fa", "#fb923c", "#c084fc", "#4ade80", "#f87171", "#2dd4bf", "#e879f9",
         "#fbbf24", "#22d3ee", "#818cf8", "#f472b6", "#a3e635", "#38bdf8"
     };
-    const char* const* palette = dark ? palette_dark : palette_light;
-    const size_t palette_count = sizeof(palette_light) / sizeof(palette_light[0]);
+    const size_t palette_count = sizeof(palette) / sizeof(palette[0]);
+    const char* bg_hex = "#1c1b19";
 
     char* index_colors = xmalloc(n * 8);
     memset(index_colors, 0, n * 8);
@@ -861,7 +853,7 @@ static void compute_theme_colors(
         }
     }
     if (index_colors[root_idx * 8] != '\0') {
-        memcpy(index_colors + root_idx * 8, dark ? "#dc2626" : "#7f1d1d", 8);
+        memcpy(index_colors + root_idx * 8, "#dc2626", 8);
     }
 
     size_t* parent_order = xmalloc(n * sizeof(size_t));
@@ -920,7 +912,6 @@ static void compute_theme_colors(
                     index_colors + parent * 8,
                     c,
                     child_counts[parent],
-                    dark,
                     bg_hex,
                     color
                 );
@@ -949,7 +940,6 @@ static void compute_theme_colors(
                 fallback_parent,
                 unresolved_index,
                 unresolved_total,
-                dark,
                 bg_hex,
                 color
             );
@@ -994,7 +984,7 @@ static void compute_theme_colors(
         int steps = depth[i] - depth[ancestor];
         if (steps < 1) steps = 1;
         char color[8];
-        derive_color_from_ancestor(ancestor_color, steps, dark, bg_hex, color);
+        derive_color_from_ancestor(ancestor_color, steps, bg_hex, color);
         memcpy(out, color, 8);
     }
 
@@ -1222,19 +1212,12 @@ char* graph_to_json(const Graph* graph) {
         if (legend_node[idx]) legend_nodes[legend_count++] = idx;
     }
 
-    char* colors_light = xmalloc(n * 8);
-    char* colors_dark = xmalloc(n * 8);
-    memset(colors_light, 0, n * 8);
-    memset(colors_dark, 0, n * 8);
-    compute_theme_colors(
+    char* colors = xmalloc(n * 8);
+    memset(colors, 0, n * 8);
+    compute_node_colors(
         pages, n, root_idx, depth, index_nodes, index_count,
         (const size_t**)index_targets, index_target_counts, legend_node,
-        false, "#f8f3e9", colors_light
-    );
-    compute_theme_colors(
-        pages, n, root_idx, depth, index_nodes, index_count,
-        (const size_t**)index_targets, index_target_counts, legend_node,
-        true, "#1c1b19", colors_dark
+        colors
     );
 
     double* xs = xmalloc(n * sizeof(double));
@@ -1270,10 +1253,8 @@ char* graph_to_json(const Graph* graph) {
         json_buf_append(&b, number);
         snprintf(number, sizeof(number), ",\"y\":%.3f", ys[i]);
         json_buf_append(&b, number);
-        json_buf_append(&b, ",\"colorLight\":");
-        json_append_string(&b, colors_light + i * 8);
-        json_buf_append(&b, ",\"colorDark\":");
-        json_append_string(&b, colors_dark + i * 8);
+        json_buf_append(&b, ",\"color\":");
+        json_append_string(&b, colors + i * 8);
         json_buf_append(&b, "}");
     }
     json_buf_append(&b, "],\"links\":[");
@@ -1299,8 +1280,7 @@ char* graph_to_json(const Graph* graph) {
 
     free(xs);
     free(ys);
-    free(colors_light);
-    free(colors_dark);
+    free(colors);
     free(legend_nodes);
     free(index_nodes);
     free(legend_node);

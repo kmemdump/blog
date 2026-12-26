@@ -52,13 +52,14 @@
   double-clicking or double-tapping a node opens its page.
   The build writes `build/dist/assets/graph.json` with nodes already carrying
   route data, BFS depth, unique degree, index-descendant count, radius,
-  deterministic layout coordinates, and light/dark colors, plus grouped links
+  deterministic layout coordinates, and a single node color, plus grouped links
   and the legend index list. `assets/graph-view.js` is therefore UI-only:
   viewport fitting, canvas drawing, filtering, tooltips, legend rendering,
-  theme selection, and pointer/touch interaction. Node rendered radii scale
-  with `view.scale` relative to the fitted view, and nodes receive a light
-  outline in dark mode or a dark outline in light mode. The node-color derivation
-  constants in `src/graph.c` mirror the light/dark `--bg` values in
+  theme selection, and pointer/touch interaction. Node colors are computed
+  once at build time using the dark palette and reused in both themes. Node
+  rendered radii scale with `view.scale` relative to the fitted view, and
+  nodes receive a dark outline in both light and dark themes. The node-color
+  contrast constant in `src/graph.c` mirrors the dark `--bg` value in
   `assets/style.css`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
