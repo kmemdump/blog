@@ -263,6 +263,36 @@ a {
     display: none;
 }
 
+[hidden] {
+    display: none !important;
+}
+
+.list-separator {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.5rem 0 1rem;
+}
+
+.list-search {
+    margin: 0 0 0.5rem;
+}
+
+.list-search-input {
+    width: 100%;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.list-search-input:focus {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
 .site-footer {
     margin-top: 2rem;
     padding-top: 1rem;

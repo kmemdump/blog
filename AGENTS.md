@@ -34,10 +34,10 @@
   and a list section for every non-empty
   frontmatter field except `identifier`/`id` (empty arrays are omitted
   entirely). Field values link to the target page resolved by identity; unresolved values render as
-  plain text. Children lists default to the detailed view; frontmatter field
-  lists default to the date-less flex-wrapped view. Each list has a
-  right-aligned toggle between detailed and compact/flex views. Shared
-  `templates/navbar.html` is injected as `{{navbar}}`.
+  plain text. All lists default to the date-less flex-wrapped compact view and
+  have a right-aligned toggle to the detailed view with created dates. A small
+  case-insensitive fuzzy search bar filters all lists in parallel by title.
+  Shared `templates/navbar.html` is injected as `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - Relative Markdown links to other notes (e.g. `./other-note` or
