@@ -279,15 +279,28 @@ const Page* graph_find_page_by_id(const Page* pages, size_t n, const char* id) {
     return NULL;
 }
 
+static void refs_add_unique(size_t** refs, size_t* count, size_t* cap, size_t index) {
+    for (size_t i = 0; i < *count; i++) {
+        if ((*refs)[i] == index) return;
+    }
+    if (*count == *cap) {
+        *cap = *cap ? *cap * 2 : 8;
+        *refs = xrealloc(*refs, *cap * sizeof(size_t));
+    }
+    (*refs)[(*count)++] = index;
+}
+
 static void page_add_child(Page* p, size_t child_index) {
-    for (size_t i = 0; i < p->children_count; i++) {
-        if (p->children[i] == child_index) return;
+    refs_add_unique(&p->children, &p->children_count, &p->children_cap, child_index);
+}
+
+static bool page_has_category(const Page* page, const char* category_id) {
+    const FrontmatterField* categories = page_find_field(page, "categories");
+    if (!categories) return false;
+    for (size_t i = 0; i < categories->values_count; i++) {
+        if (strcmp(categories->values[i], category_id) == 0) return true;
     }
-    if (p->children_count == p->children_cap) {
-        p->children_cap = p->children_cap ? p->children_cap * 2 : 8;
-        p->children = xrealloc(p->children, p->children_cap * sizeof(size_t));
-    }
-    p->children[p->children_count++] = child_index;
+    return false;
 }
 
 static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
@@ -309,7 +322,11 @@ static void sort_page_refs(Page* pages, size_t* refs, size_t count) {
 
 void graph_sort_children(Graph* graph) {
     for (size_t i = 0; i < graph->count; i++) {
-        sort_page_refs(graph->pages, graph->pages[i].children, graph->pages[i].children_count);
+        Page* p = &graph->pages[i];
+        sort_page_refs(graph->pages, p->children, p->children_count);
+        sort_page_refs(graph->pages, p->subcategories, p->subcategories_count);
+        sort_page_refs(graph->pages, p->subdomains, p->subdomains_count);
+        sort_page_refs(graph->pages, p->subgenres, p->subgenres_count);
     }
 }
 
@@ -1358,7 +1375,8 @@ bool graph_load(Graph* graph, const char* public_dir) {
     }
 
     // Flatten the public directory into a flat node graph. Build parent/child
-    // edges from each node's indexes field regardless of file folder.
+    // edges from each node's indexes field regardless of file folder, and
+    // reverse category/domain links so node pages can traverse both ways.
     for (size_t i = 0; i < rels.count; i++) {
         Page* node = &pages[i];
         const FrontmatterField* indexes = page_find_field(node, "indexes");
@@ -1376,6 +1394,37 @@ bool graph_load(Graph* graph, const char* public_dir) {
             if (target_index == i) continue;
             if (node->parent_node_index < 0) node->parent_node_index = (int)target_index;
             page_add_child(&pages[target_index], i);
+        }
+    }
+
+    for (size_t i = 0; i < rels.count; i++) {
+        Page* node = &pages[i];
+        bool node_is_category = page_has_category(node, "category");
+        bool node_is_domain = page_has_category(node, "domain");
+        bool node_is_genre = page_has_category(node, "genre");
+        for (size_t f = 0; f < node->fields_count; f++) {
+            const FrontmatterField* field = &node->fields[f];
+            bool is_categories = strcmp(field->name, "categories") == 0;
+            bool is_domains = strcmp(field->name, "domains") == 0;
+            bool is_genres = strcmp(field->name, "genres") == 0;
+            if (!is_categories && !is_domains && !is_genres) continue;
+            for (size_t k = 0; k < field->values_count; k++) {
+                const Page* target = graph_find_page_by_id(pages, rels.count, field->values[k]);
+                if (!target) continue;
+                size_t target_index = (size_t)(target - pages);
+                if (target_index == i) continue;
+                Page* target_page = &pages[target_index];
+                if (is_categories && node_is_category && page_has_category(target_page, "category")) {
+                    refs_add_unique(&target_page->subcategories, &target_page->subcategories_count,
+                                    &target_page->subcategories_cap, i);
+                } else if (is_domains && node_is_domain && page_has_category(target_page, "domain")) {
+                    refs_add_unique(&target_page->subdomains, &target_page->subdomains_count,
+                                    &target_page->subdomains_cap, i);
+                } else if (is_genres && node_is_genre && page_has_category(target_page, "genre")) {
+                    refs_add_unique(&target_page->subgenres, &target_page->subgenres_count,
+                                    &target_page->subgenres_cap, i);
+                }
+            }
         }
     }
 
@@ -1397,6 +1446,9 @@ void graph_free(Graph* graph) {
         free(p->out_file);
         free(p->url);
         free(p->children);
+        free(p->subcategories);
+        free(p->subdomains);
+        free(p->subgenres);
         for (size_t j = 0; j < p->fields_count; j++) {
             free(p->fields[j].name);
             for (size_t k = 0; k < p->fields[j].values_count; k++) free(p->fields[j].values[k]);

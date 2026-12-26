@@ -891,19 +891,98 @@ static PageItem* build_frontmatter_items(const Page* pages, size_t n, const Fron
     return items;
 }
 
+static void add_frontmatter_field_view(
+    FrontmatterFieldView* fields,
+    size_t* count,
+    const char* name,
+    PageItem* items,
+    size_t item_count
+) {
+    char* display_name = xstrdup(name);
+    if (display_name[0]) display_name[0] = (char)toupper((unsigned char)display_name[0]);
+    fields[*count].name = display_name;
+    fields[*count].entries.items = items;
+    fields[*count].entries.count = item_count;
+    fields[*count].entries.next = 0;
+    (*count)++;
+}
+
 static FrontmatterFieldView* build_frontmatter_fields(const Page* pages, size_t n, const Page* p, size_t* out_count) {
-    FrontmatterFieldView* fields = xmalloc((p->fields_count ? p->fields_count : 1) * sizeof(FrontmatterFieldView));
+    FrontmatterFieldView* fields = xmalloc((p->fields_count + 3) * sizeof(FrontmatterFieldView));
     size_t count = 0;
+    bool added_subdomains = false;
+    bool added_subcategories = false;
+    bool added_subgenres = false;
+
     for (size_t i = 0; i < p->fields_count; i++) {
-        if (p->fields[i].values_count == 0) continue;
-        char* name = xstrdup(p->fields[i].name);
-        if (name[0]) name[0] = (char)toupper((unsigned char)name[0]);
-        fields[count].name = name;
-        fields[count].entries.items = build_frontmatter_items(pages, n, &p->fields[i]);
-        fields[count].entries.count = p->fields[i].values_count;
-        fields[count].entries.next = 0;
-        count++;
+        const FrontmatterField* field = &p->fields[i];
+        if (field->values_count > 0) {
+            add_frontmatter_field_view(
+                fields,
+                &count,
+                field->name,
+                build_frontmatter_items(pages, n, field),
+                field->values_count
+            );
+        }
+        if (!added_subdomains && strcmp(field->name, "domains") == 0 && p->subdomains_count > 0) {
+            add_frontmatter_field_view(
+                fields,
+                &count,
+                "subdomains",
+                build_page_items(pages, p->subdomains, p->subdomains_count),
+                p->subdomains_count
+            );
+            added_subdomains = true;
+        } else if (!added_subcategories && strcmp(field->name, "categories") == 0 && p->subcategories_count > 0) {
+            add_frontmatter_field_view(
+                fields,
+                &count,
+                "subcategories",
+                build_page_items(pages, p->subcategories, p->subcategories_count),
+                p->subcategories_count
+            );
+            added_subcategories = true;
+        } else if (!added_subgenres && strcmp(field->name, "genres") == 0 && p->subgenres_count > 0) {
+            add_frontmatter_field_view(
+                fields,
+                &count,
+                "subgenres",
+                build_page_items(pages, p->subgenres, p->subgenres_count),
+                p->subgenres_count
+            );
+            added_subgenres = true;
+        }
     }
+
+    if (!added_subdomains && p->subdomains_count > 0) {
+        add_frontmatter_field_view(
+            fields,
+            &count,
+            "subdomains",
+            build_page_items(pages, p->subdomains, p->subdomains_count),
+            p->subdomains_count
+        );
+    }
+    if (!added_subcategories && p->subcategories_count > 0) {
+        add_frontmatter_field_view(
+            fields,
+            &count,
+            "subcategories",
+            build_page_items(pages, p->subcategories, p->subcategories_count),
+            p->subcategories_count
+        );
+    }
+    if (!added_subgenres && p->subgenres_count > 0) {
+        add_frontmatter_field_view(
+            fields,
+            &count,
+            "subgenres",
+            build_page_items(pages, p->subgenres, p->subgenres_count),
+            p->subgenres_count
+        );
+    }
+
     *out_count = count;
     return fields;
 }

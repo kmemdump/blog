@@ -27,6 +27,15 @@ typedef struct {
     size_t* children;       // indices into graph->pages
     size_t children_count;
     size_t children_cap;
+    size_t* subcategories;  // pages whose categories include this node
+    size_t subcategories_count;
+    size_t subcategories_cap;
+    size_t* subdomains;     // pages whose domains include this node
+    size_t subdomains_count;
+    size_t subdomains_cap;
+    size_t* subgenres;      // pages whose genres include this node
+    size_t subgenres_count;
+    size_t subgenres_cap;
     FrontmatterField* fields;  // non-identity frontmatter fields, in source order
     size_t fields_count;
     size_t fields_cap;
@@ -38,7 +47,8 @@ typedef struct {
 } Graph;
 
 // Flattens all Markdown files under public_dir into a graph of pages keyed by
-// frontmatter identifier, then builds children relations from each node's indexes.
+// frontmatter identifier, then builds children relations from each node's indexes
+// and reverse subcategory/subdomain/subgenre relations from categories/domains/genres.
 bool graph_load(Graph* graph, const char* public_dir);
 void graph_free(Graph* graph);
 

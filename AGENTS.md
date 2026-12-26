@@ -31,7 +31,12 @@
   `<h1>`, Created/Published ISO dates from git history on `public/<rel>` (first
   added with rename following, and last edit), rendered markdown body, a
   "Children" list of child pages sorted by created date descending then title,
-  and a list section for every non-empty
+  "Subcategories", "Subdomains", and "Subgenres" reverse lists of pages whose
+  `categories`, `domains`, or `genres` fields reference this node (also sorted
+  by created date descending then title), including only child and target nodes
+  that have `category`, `domain`, or `genre` in their own `categories` fields
+  respectively, and rendered directly under the Categories, Domains, and Genres
+  fields; plus a list section for every non-empty
   frontmatter field except `identifier`/`id` (empty arrays are omitted
   entirely). Field values link to the target page resolved by identity; unresolved values render as
   plain text. All lists default to the date-less flex-wrapped compact view and
