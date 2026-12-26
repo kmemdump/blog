@@ -55,7 +55,9 @@
   deterministic layout coordinates, and light/dark colors, plus grouped links
   and the legend index list. `assets/graph-view.js` is therefore UI-only:
   viewport fitting, canvas drawing, filtering, tooltips, legend rendering,
-  theme selection, and pointer/touch interaction. The node-color derivation
+  theme selection, and pointer/touch interaction. Node rendered radii scale
+  with `view.scale` relative to the fitted view, and nodes receive a light
+  outline in dark mode or a dark outline in light mode. The node-color derivation
   constants in `src/graph.c` mirror the light/dark `--bg` values in
   `assets/style.css`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is

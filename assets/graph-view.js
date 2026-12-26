@@ -9,6 +9,7 @@
     var nodes = [];
     var linkGroups = [];
     var view = { scale: 1, x: 0, y: 0, rotation: 0 };
+    var baseScale = 1;
     var hovered = null;
     var selectedNode = null;
     var lastTapNode = null;
@@ -280,6 +281,7 @@
         var scale = Math.min((width - 2 * pad) / (2 * maxRadius), (height - 2 * pad) / (2 * maxRadius));
         scale = Math.max(0.2, Math.min(scale, 3));
         view.scale = scale;
+        baseScale = scale;
         var cos = Math.cos(view.rotation || 0);
         var sin = Math.sin(view.rotation || 0);
         var centerX = (center.x * cos - center.y * sin) * scale;
@@ -319,11 +321,13 @@
 
         var cos = Math.cos(view.rotation || 0);
         var sin = Math.sin(view.rotation || 0);
+        var zoomScale = baseScale > 0 ? view.scale / baseScale : 1;
         nodes.forEach(function(node) {
             var rx = node.x * cos - node.y * sin;
             var ry = node.x * sin + node.y * cos;
             node._sx = rx * view.scale + view.x;
             node._sy = ry * view.scale + view.y;
+            node._radius = node._baseRadius * zoomScale;
         });
 
         var active =
@@ -486,6 +490,9 @@
                 ctx.strokeStyle = bg;
                 ctx.stroke();
             }
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = colors.fg;
+            ctx.stroke();
         });
 
         var labelNodes = [];
@@ -605,6 +612,7 @@
                 descendantCount: node.descendantCount || 0,
                 x: node.x || 0,
                 y: node.y || 0,
+                _baseRadius: node.radius || 3.5,
                 _radius: node.radius || 3.5,
                 colorLight: node.colorLight,
                 colorDark: node.colorDark
