@@ -45,7 +45,8 @@
   all typed/directed frontmatter field relations with a legend and a
   fuzzy title filter at the top of the legend that highlights matching nodes;
   the legend is collapsed by default to that search bar row and expands below
-  it from the toggle. Supports pan, zoom, and rotation (Shift/right-drag),
+  it from the toggle. Supports pan, zoom, and rotation (Shift/right-drag, or
+  touch pinch-zoom, twist-rotate, and two-finger pan),
   loaded from `build/dist/assets/graph.json` via `assets/graph-view.js`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.

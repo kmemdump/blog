@@ -502,6 +502,9 @@ a {
     height: 100%;
     cursor: grab;
     touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
 #graph-canvas.is-dragging {
