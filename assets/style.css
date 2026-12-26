@@ -1,11 +1,42 @@
 :root {
     --max-width: 80ch;
     --page-pad: 1rem;
-    --fg: #111;
-    --bg: #fff;
-    --muted: #555;
-    --border: #ddd;
-    --link: #0645ad;
+    --fg: #2b2a28;
+    --bg: #f8f3e9;
+    --muted: #6b6760;
+    --border: #ddd8cf;
+    --link: #2f6b3f;
+    --code-bg: #eeeae2;
+    --subtle: #8a857c;
+    color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --fg: #d6d2c9;
+        --bg: #1c1b19;
+        --muted: #a39d93;
+        --border: #3a3732;
+        --link: #93c7a0;
+        --code-bg: #262420;
+        --subtle: #8f897f;
+        color-scheme: dark;
+    }
+}
+
+:root[data-theme="dark"] {
+    --fg: #d6d2c9;
+    --bg: #1c1b19;
+    --muted: #a39d93;
+    --border: #3a3732;
+    --link: #93c7a0;
+    --code-bg: #262420;
+    --subtle: #8f897f;
+    color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
 }
 
 * {
@@ -44,6 +75,27 @@ body {
 
 .site-nav a:hover {
     color: var(--link);
+}
+
+.theme-toggle {
+    position: absolute;
+    top: 50%;
+    right: var(--page-pad);
+    transform: translateY(-50%);
+    padding: 0.15rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.theme-toggle:hover {
+    color: var(--fg);
+    border-color: var(--muted);
 }
 
 .page {
@@ -146,14 +198,14 @@ a {
 .markdown-body code {
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
     font-size: 0.95em;
-    background: #f6f8fa;
+    background: var(--code-bg);
     border: 1px solid var(--border);
     border-radius: 3px;
     padding: 0.1em 0.3em;
 }
 
 .markdown-body pre {
-    background: #f6f8fa;
+    background: var(--code-bg);
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 0.75rem 1rem;
@@ -209,7 +261,7 @@ a {
 .child-node-pages h3,
 .frontmatter-field h3 {
     font-size: 1rem;
-    color: #888;
+    color: var(--subtle);
 }
 
 .list-header {

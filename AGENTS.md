@@ -37,7 +37,9 @@
   plain text. All lists default to the date-less flex-wrapped compact view and
   have a right-aligned toggle to the detailed view with created dates. A small
   case-insensitive fuzzy search bar filters all lists in parallel by title.
-  Shared `templates/navbar.html` is injected as `{{navbar}}`.
+  Light/dark theme follows `prefers-color-scheme` by default with a persisted
+  manual toggle in the navbar. Shared `templates/navbar.html` is injected as
+  `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
 - Relative Markdown links to other notes (e.g. `./other-note` or
