@@ -48,7 +48,8 @@
   it from the toggle. Supports pan, zoom, and rotation (Shift/right-drag, or
   touch pinch-zoom, twist-rotate, and two-finger pan). Clicking or tapping a
   node persistently highlights it and its edges/neighbors until another node
-  is clicked; double-clicking or double-tapping a node opens its page.
+  is clicked or the highlighted node is clicked/tapped again to clear it;
+  double-clicking or double-tapping a node opens its page.
   The build writes `build/dist/assets/graph.json` with nodes already carrying
   route data, BFS depth, unique degree, index-descendant count, radius,
   deterministic layout coordinates, and light/dark colors, plus grouped links

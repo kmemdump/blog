@@ -582,7 +582,7 @@
             if (node.url) window.location.href = node.url;
             return;
         }
-        selectedNode = node;
+        selectedNode = selectedNode === node ? null : node;
         lastTapNode = node;
         lastTapTime = now;
         scheduleDraw();
