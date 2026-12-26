@@ -212,6 +212,57 @@ a {
     color: #888;
 }
 
+.list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 1.2em 0 0.5em;
+}
+
+.list-header h3 {
+    margin: 0;
+}
+
+.view-toggle {
+    flex: none;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.view-toggle:hover {
+    color: var(--fg);
+    border-color: var(--muted);
+}
+
+.entry-list.flex-view {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+}
+
+.entry-list.flex-view li {
+    display: inline-flex;
+    padding: 0;
+    border-bottom: 0;
+    gap: 0;
+}
+
+.entry-list.flex-view a {
+    flex: none;
+}
+
+.entry-list.flex-view .date {
+    display: none;
+}
+
 .site-footer {
     margin-top: 2rem;
     padding-top: 1rem;

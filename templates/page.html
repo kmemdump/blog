@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{title}}</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/list-view.js" defer></script>
 </head>
 <body>
 {{navbar}}
@@ -17,14 +18,20 @@
     </header>
     <article class="entry-content markdown-body">{{content}}</article>{% if children_count %}
     <section class="child-node-pages">
-      <h3>Children</h3>
+      <div class="list-header">
+        <h3>Children</h3>
+        <button class="view-toggle" type="button" aria-pressed="false" aria-label="Toggle compact view for Children">Compact</button>
+      </div>
       <ul class="entry-list">{% for entry in children %}
         <li><a href="{{entry.url}}">{{entry.title}}</a> <span class="date">{{entry.date}}</span></li>{% end %}
       </ul>
     </section>{% end %}{% for field in frontmatter_fields %}
     <section class="frontmatter-field">
-      <h3>{{field.name}}</h3>
-      <ul class="entry-list">{% for entry in field.entries %}
+      <div class="list-header">
+        <h3>{{field.name}}</h3>
+        <button class="view-toggle" type="button" aria-pressed="true" aria-label="Toggle compact view for {{field.name}}">Detailed</button>
+      </div>
+      <ul class="entry-list flex-view">{% for entry in field.entries %}
         <li>{% if entry.has_url %}<a href="{{entry.url}}">{{entry.title}}</a>{% else %}{{entry.title}}{% end %}{% if entry.has_url %} <span class="date">{{entry.date}}</span>{% end %}</li>{% end %}
       </ul>
     </section>{% end %}

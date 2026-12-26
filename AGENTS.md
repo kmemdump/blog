@@ -34,7 +34,9 @@
   and a list section for every non-empty
   frontmatter field except `identifier`/`id` (empty arrays are omitted
   entirely). Field values link to the target page resolved by identity; unresolved values render as
-  plain text. Lists use the old index-page `.entry-list` markup. Shared
+  plain text. Children lists default to the detailed view; frontmatter field
+  lists default to the date-less flex-wrapped view. Each list has a
+  right-aligned toggle between detailed and compact/flex views. Shared
   `templates/navbar.html` is injected as `{{navbar}}`.
 - If a page body references `.assets/`, the sibling `.assets/` directory is
   copied next to that generated page so relative image links resolve.
